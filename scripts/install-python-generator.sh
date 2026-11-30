@@ -13,7 +13,8 @@ case "$plugin" in
       --output "$directory/$archive"
     (
       cd "$directory"
-      printf '%s  %s\n' df3af402a7b683e73a23d4dd1aed12c4d8d989b782016cdd4fa3494313eb4d0d "$archive" | sha256sum --check
+      printf '%s  %s\n' df3af402a7b683e73a23d4dd1aed12c4d8d989b782016cdd4fa3494313eb4d0d "$archive" > checksums.txt
+      sha256sum -c checksums.txt
       tar -xzf "$archive" sokel-gen
     )
     bin="$(go env GOPATH)/bin"
