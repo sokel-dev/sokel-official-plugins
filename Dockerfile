@@ -18,7 +18,9 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 FROM alpine:3.24
 ARG VERSION=
 ENV SOKEL_VERSION=${VERSION}
-RUN apk add --no-cache ca-certificates tzdata su-exec && mkdir -p /var/lib/sokel
+RUN apk upgrade --no-cache \
+    && apk add --no-cache ca-certificates tzdata su-exec \
+    && mkdir -p /var/lib/sokel
 # Runs as a non-root user; drop-root fixes ownership of the state directory once for volumes created by older images.
 COPY docker/drop-root.sh /usr/local/bin/drop-root
 ENV SOKEL_OWN_DIRS=/var/lib/sokel
