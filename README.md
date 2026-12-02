@@ -169,10 +169,11 @@ A plugin is released by tagging a commit of `main` as `<plugin>/vX.Y.Z`:
 git tag discord/v1.0.1 && git push origin discord/v1.0.1
 ```
 
-The Release workflow then builds `ghcr.io/sokel-dev/sokel-plugin-discord:1.0.1`, rewrites the plugin's entry in the
+The Release workflow pushes the build by digest and rewrites the plugin's entry in the
 [catalog](https://github.com/sokel-dev/sokel-registry) (contract from `sokel-gen export`, `plugin.version`, the image
-pinned by its digest), checks it with the catalog's own admission and version gate, opens the pull request there and
-publishes a GitHub release here. Merging that pull request puts the version on the catalog page. The version must go
+pinned by its digest). After the catalog's admission and version checks pass, the workflow tags the image as
+`ghcr.io/sokel-dev/sokel-plugin-discord:1.0.1`, opens the pull request there and publishes a GitHub release here.
+Merging that pull request puts the version on the catalog page. The version must go
 up from the entry's current one. A first release creates its entry from the exported contract, local usage document
 and its locale assets, using the image digest returned by the build. If a schema export omits display or deployment
 metadata, the matching local `manifest.yml` or `sokel.yaml` supplies it; exported fields take precedence. New plugins use English source text

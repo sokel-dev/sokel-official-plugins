@@ -14,6 +14,18 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ReleaseTest(unittest.TestCase):
+    def test_version_tag_is_published_only_after_catalog_admission(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text())
+        steps = workflow['jobs']['release']['steps']
+        build = next(step for step in steps if step.get('id') == 'build')
+        self.assertNotIn('tags', build['with'])
+        self.assertIn('push-by-digest=true', build['with']['outputs'])
+        gate = next(step for step in steps if step.get('name') == 'Catalog admission and version gate')
+        promote = next(step for step in steps if step.get('id') == 'promote')
+        self.assertLess(steps.index(build), steps.index(gate))
+        self.assertLess(steps.index(gate), steps.index(promote))
+        self.assertEqual(promote['env']['DIGEST'], '${{ steps.build.outputs.digest }}')
+
     def release_entry(self, export, entry=None, source_manifest=None, manifest_name='manifest.yml',
                       manifest_symlink=False, expected_error=None, locale_files=None, source_doc="docs/demo.md",
                       source_assets=None, catalog_assets=None, setup_assets=None, check_assets=None, version='v0.3.0'):

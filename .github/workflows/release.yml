@@ -1,13 +1,14 @@
 # Releases one plugin: push the tag <name>/vX.Y.Z (on a commit of main).
 #
-#   1. builds ghcr.io/<owner>/sokel-plugin-<name>:X.Y.Z for linux/amd64 and linux/arm64 and records its digest;
+#   1. builds ghcr.io/<owner>/sokel-plugin-<name> for linux/amd64 and linux/arm64 and pushes it by digest;
 #   2. rewrites the plugin's entry in the catalog (github.com/sokel-dev/sokel-registry): the contract as the code
 #      exports it, plugin.version, the image pinned by that digest (scripts/registry-entry.py), and runs the catalog's
 #      own admission and version gate against it;
-#   3. opens the pull request in the catalog when REGISTRY_TOKEN is set (a token allowed to push a branch and open a
+#   3. attaches the version tag to the admitted image digest;
+#   4. opens the pull request in the catalog when REGISTRY_TOKEN is set (a token allowed to push a branch and open a
 #      pull request there, best from a bot account so a maintainer can approve it); without the token the rewritten
 #      entry is attached to the run to submit by hand;
-#   4. publishes a GitHub release here with the image reference.
+#   5. publishes a GitHub release here with the image reference.
 #
 # Merging the pull request publishes the entry on the catalog page; platforms pick it up at their next refresh, and
 # the platform's built-in snapshot when its pin of the catalog moves.
@@ -33,7 +34,12 @@ jobs:
         id: tag
         run: |
           plugin="${GITHUB_REF_NAME%%/*}"; version="${GITHUB_REF_NAME#*/}"
-          { echo "plugin=$plugin"; echo "version=$version"; echo "semver=${version#v}"; } >> "$GITHUB_OUTPUT"
+          {
+            echo "plugin=$plugin"
+            echo "version=$version"
+            echo "semver=${version#v}"
+            echo "image=ghcr.io/$GITHUB_REPOSITORY_OWNER/sokel-plugin-$plugin"
+          } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
       - name: The plugin exists
         id: plugin
@@ -71,8 +77,7 @@ jobs:
           build-args: |
             PLUGIN=${{ steps.tag.outputs.plugin }}
             VERSION=${{ steps.tag.outputs.version }}
-          push: true
-          tags: ghcr.io/${{ github.repository_owner }}/sokel-plugin-${{ steps.tag.outputs.plugin }}:${{ steps.tag.outputs.semver }}
+          outputs: type=image,name=${{ steps.tag.outputs.image }},push-by-digest=true,name-canonical=true,push=true
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.version=${{ steps.tag.outputs.version }}
@@ -91,7 +96,7 @@ jobs:
       - name: Rewrite the entry
         id: entry
         env:
-          IMAGE: ghcr.io/${{ github.repository_owner }}/sokel-plugin-${{ steps.tag.outputs.plugin }}:${{ steps.tag.outputs.semver }}@${{ steps.build.outputs.digest }}
+          IMAGE: ${{ steps.tag.outputs.image }}:${{ steps.tag.outputs.semver }}@${{ steps.build.outputs.digest }}
         run: |
           # pipefail: through tee, a failure of the script (a first release with no entry yet, a version that does not
           # go up) used to pass as success and surface a step later as an empty summary that json could not read.
@@ -106,6 +111,13 @@ jobs:
         run: |
           git worktree add "$RUNNER_TEMP/base" origin/main
           go run ./cmd/build-index -base "$RUNNER_TEMP/base" .
+      - name: Publish the admitted image version
+        id: promote
+        env:
+          IMAGE_NAME: ${{ steps.tag.outputs.image }}
+          IMAGE_TAG: ${{ steps.tag.outputs.semver }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: docker buildx imagetools create --tag "$IMAGE_NAME:$IMAGE_TAG" "$IMAGE_NAME@$DIGEST"
       - name: Pull request body
         run: |
           s='${{ steps.entry.outputs.summary }}'
