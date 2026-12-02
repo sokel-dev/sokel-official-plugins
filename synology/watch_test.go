@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/fsnotify/fsnotify"
 )
 
 // Ignore rules: Synology junk/temp files are always ignored; credential-appended substrings take effect; normal files pass through.
@@ -52,6 +54,62 @@ func TestRootRelativePath(t *testing.T) {
 	}
 	if _, err := rootRelativePath(root, "a/../../x"); err == nil {
 		t.Error("内嵌 .. 越界应拒绝")
+	}
+}
+
+func TestWatcherKeepsMetadataWithinCredentialRoot(t *testing.T) {
+	parent := t.TempDir()
+	root := filepath.Join(parent, "workspace")
+	neighbor := filepath.Join(parent, "neighbor")
+	for _, dir := range []string{root, neighbor} {
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("sample text"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inside := filepath.Join(root, "notes.txt")
+	outside := filepath.Join(root, "linked-notes.txt")
+	if err := os.Symlink(filepath.Join("..", "neighbor", "notes.txt"), outside); err != nil {
+		t.Fatal(err)
+	}
+	var reported []string
+	fw := newFSWatcher(watchCfg{root: root, settle: time.Hour}, func(_, path string, _ os.FileInfo) {
+		reported = append(reported, path)
+	})
+	confined, err := os.OpenRoot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer confined.Close()
+	fw.root = confined
+	w, err := fsnotify.NewWatcher()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	fw.w = w
+	if err := fw.addTree(root, false); err != nil {
+		t.Fatal(err)
+	}
+	if !fw.known[inside] || fw.known[outside] {
+		t.Fatalf("unexpected watcher inventory: %v", fw.known)
+	}
+	fw.handle(fsnotify.Event{Name: outside, Op: fsnotify.Create})
+	if pending := fw.pending[outside]; pending != nil {
+		pending.timer.Stop()
+		t.Fatal("ineligible link entered the settle queue")
+	}
+	fw.handle(fsnotify.Event{Name: inside, Op: fsnotify.Write})
+	pending := fw.pending[inside]
+	if pending == nil {
+		t.Fatal("ordinary file did not enter the settle queue")
+	}
+	pending.timer.Stop()
+	fw.settleCheck(inside)
+	if len(reported) != 1 || reported[0] != inside {
+		t.Fatalf("unexpected watcher metadata events: %v", reported)
 	}
 }
 

@@ -121,6 +121,7 @@ type fsWatcher struct {
 	emit func(kind, path string, info os.FileInfo)
 
 	w       *fsnotify.Watcher
+	root    *os.Root
 	mu      sync.Mutex
 	known   map[string]bool // inventory of existing files: distinguishes created/changed; the initial inventory emits no events
 	pending map[string]*pendingFile
@@ -141,51 +142,76 @@ func newFSWatcher(cfg watchCfg, emit func(kind, path string, info os.FileInfo)) 
 // moved in" case — moving a directory in produces only one Create event for the
 // directory itself, with no individual event for its inner files). Returns the first
 // watch-add error (e.g. the limit was hit).
-func (fw *fsWatcher) addTree(root string, fire bool) error {
+func (fw *fsWatcher) addTree(path string, fire bool) error {
+	rel, err := filepath.Rel(fw.cfg.root, path)
+	if err != nil {
+		return err
+	}
+	if info, err := fw.root.Lstat(rel); err != nil || !info.IsDir() {
+		return nil
+	}
+	dir, err := fw.root.OpenRoot(rel)
+	if err != nil {
+		return nil // ignore inaccessible or removed subtrees
+	}
 	var addErr error
-	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil // skip a subtree that can't be read, don't let one failure stop the whole walk
+	if err := fw.w.Add(path); err != nil {
+		addErr = fmt.Errorf("加监听失败（%s）: %w", path, err)
+	} else {
+		fw.mu.Lock()
+		fw.dirs++
+		fw.mu.Unlock()
+	}
+	entries, err := fs.ReadDir(dir.FS(), ".")
+	dir.Close()
+	if err != nil {
+		return addErr
+	}
+	for _, entry := range entries {
+		if isIgnoredName(entry.Name(), fw.cfg.ignore) {
+			continue
 		}
-		if p != fw.cfg.root && fw.cfg.ignoredPath(p) {
-			if d.IsDir() {
-				return filepath.SkipDir
+		p := filepath.Join(path, entry.Name())
+		if entry.IsDir() {
+			if err := fw.addTree(p, fire); err != nil && addErr == nil {
+				addErr = err
 			}
-			return nil
-		}
-		if d.IsDir() {
-			if werr := fw.w.Add(p); werr != nil {
-				if addErr == nil {
-					addErr = fmt.Errorf("加监听失败（%s）: %w", p, werr)
-				}
-				return nil
-			}
-			fw.mu.Lock()
-			fw.dirs++
-			fw.mu.Unlock()
-			return nil
+			continue
 		}
 		if !fw.cfg.includeMatch(p) {
-			return nil
+			continue
 		}
 		if fire {
 			fw.schedule(p)
-		} else {
-			fw.mu.Lock()
-			fw.known[p] = true
-			fw.mu.Unlock()
+			continue
 		}
-		return nil
-	})
+		if entry.Type()&os.ModeSymlink != 0 {
+			if info, err := fw.fileInfo(p); err != nil || info.IsDir() {
+				continue
+			}
+		}
+		fw.mu.Lock()
+		fw.known[p] = true
+		fw.mu.Unlock()
+	}
 	return addErr
+}
+
+func (fw *fsWatcher) fileInfo(path string) (os.FileInfo, error) {
+	rel, err := filepath.Rel(fw.cfg.root, path)
+	if err != nil {
+		return nil, err
+	}
+	return fw.root.Stat(rel)
 }
 
 // schedule: schedules a settle check for a file (both Create/Write go through here; scheduling again just resets the timer).
 func (fw *fsWatcher) schedule(path string) {
-	var size int64 = -1
-	if st, err := os.Stat(path); err == nil {
-		size = st.Size()
+	st, err := fw.fileInfo(path)
+	if err != nil || st.IsDir() {
+		return
 	}
+	size := st.Size()
 	fw.mu.Lock()
 	defer fw.mu.Unlock()
 	if p, ok := fw.pending[path]; ok {
@@ -201,14 +227,14 @@ func (fw *fsWatcher) schedule(path string) {
 // settleCheck: the settle check: if size is still changing after the quiet period, keep
 // waiting; once stable, emit created/changed depending on whether it's already known.
 func (fw *fsWatcher) settleCheck(path string) {
-	st, err := os.Stat(path)
+	st, err := fw.fileInfo(path)
 	fw.mu.Lock()
 	p, ok := fw.pending[path]
 	if !ok {
 		fw.mu.Unlock()
 		return
 	}
-	if err != nil { // deleted/moved away before settling: discard (the Remove branch handles "deleted")
+	if err != nil || st.IsDir() { // deleted or replaced before settling
 		delete(fw.pending, path)
 		fw.mu.Unlock()
 		return
@@ -258,6 +284,12 @@ func (fw *fsWatcher) removed(path string) {
 
 // run: the main loop. Exits as soon as ctx is canceled (credential removed/changed).
 func (fw *fsWatcher) run(ctx context.Context) error {
+	root, err := os.OpenRoot(fw.cfg.root)
+	if err != nil {
+		return fmt.Errorf("open watch root: %w", err)
+	}
+	fw.root = root
+	defer root.Close()
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		return fmt.Errorf("创建 fsnotify watcher 失败: %w", err)
@@ -292,7 +324,7 @@ func (fw *fsWatcher) handle(ev fsnotify.Event) {
 	}
 	switch {
 	case ev.Op.Has(fsnotify.Create):
-		st, err := os.Stat(path)
+		st, err := fw.fileInfo(path)
 		if err != nil {
 			return // created then immediately gone (a temp file): ignore
 		}
