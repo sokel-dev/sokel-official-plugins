@@ -1,0 +1,4 @@
+{
+  "Watch directory": "监听目录",
+  "A directory inside the mount configured by the plugin operator. Use an absolute container path such as /watch/intake or a path relative to the mount such as intake.": "插件部署者配置的挂载目录或其子目录。可填绝对容器路径（如 /watch/intake），或相对挂载根目录的路径（如 intake）。"
+}

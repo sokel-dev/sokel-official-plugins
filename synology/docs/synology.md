@@ -9,6 +9,7 @@
 1. Synology 的 Container Manager 里用本仓库的镜像新建容器
 2. 把要监听的卷目录 **bind mount** 进容器（如 `/volume1/research` → `/watch`）
 3. 环境变量填平台地址与接入 token（`SOKEL_ENDPOINT` / `SOKEL_TOKEN`）
+4. 如使用 `/watch` 以外的挂载点，将 `SOKEL_SYNOLOGY_MOUNT_ROOT` 设为容器内的绝对挂载路径并重启插件
 
 别人从 Windows/Mac 经 SMB 写入时，NAS 上的 smbd 在本地落盘，事件照常触发。
 详见插件目录下的 README（含 Synology 的 inotify watch 上限调整）。
@@ -19,7 +20,7 @@
 
 | 字段 | 说明 |
 |---|---|
-| **监听目录** | **容器内**的路径（挂载点之下），如 `/watch/研报入库` |
+| **监听目录** | 配置的挂载根目录或其子目录，如 `/watch/研报入库`，也可填写相对挂载根目录的 `研报入库` |
 | 扩展名过滤 | 逗号分隔（`pdf,docx`）；留空 = 全部 |
 | 忽略模式 | 逗号分隔子串；Synology 的 `@eaDir`/`#recycle` 等垃圾目录恒忽略 |
 | 落定秒数 | 文件静默 N 秒且大小稳定才上报，默认 2 |

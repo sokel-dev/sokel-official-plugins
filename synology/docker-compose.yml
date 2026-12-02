@@ -13,6 +13,8 @@ services:
       SOKEL_TOKEN: skp_xxxxxxxxxxxxxxxx
       # 显式实例名（不给会按容器内 cwd 生成，重建容器易出幽灵双实例）
       SOKEL_INSTANCE_ID: nas-syno-1
+      # Change this only if using a different absolute in-container mount path.
+      SOKEL_SYNOLOGY_MOUNT_ROOT: /watch
     volumes:
       # 把要监听的 NAS 卷目录挂进容器；凭证里的 path 填容器内路径（/watch 下子目录）。
       # rw：move_file/delete_file 操作需要写权限；只想监听+读取可改 :ro（并别用这两个操作）。

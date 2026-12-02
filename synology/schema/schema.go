@@ -163,8 +163,8 @@ type Credential struct{}
 
 func (Credential) CredentialFields() []contract.FieldSpec {
 	return []contract.FieldSpec{
-		field.Text("path").Label("监听目录").
-			Desc("容器内路径（挂载点下子目录），如 /watch/研报入库"),
+		field.Text("path").Label("Watch directory").
+			Desc("A directory inside the mount configured by the plugin operator. Use an absolute container path such as /watch/intake or a path relative to the mount such as intake."),
 		field.Text("include").Label("扩展名过滤").
 			Desc("逗号分隔（pdf,docx）；留空=全部文件").Optional(),
 		field.Text("ignore").Label("忽略模式").

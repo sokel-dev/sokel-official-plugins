@@ -6,7 +6,7 @@ events to the platform to trigger workflows; paired with read_file / list_dir / 
 
 ## Architecture and credential model
 
-- **Credential = watch config**: `path` (subdirectory inside the container) +
+- **Credential = watch config**: `path` (directory inside the configured mount) +
   `include` (extension filter) + `ignore` (extra ignores) + `settle_seconds` (settle time
   in seconds). **One credential = one watched directory = one source instance** (an
   in-process goroutine).
@@ -16,8 +16,14 @@ events to the platform to trigger workflows; paired with read_file / list_dir / 
 - Events carry only metadata (path/name/ext/dir/size/mtime + the automatically attached
   credential_id); workflows use `read_file` to fetch the file as needed (producing a
   platform file reference that plugs directly into PDF parsing / LLM file inputs).
-- All operation paths are jailed inside the credential's `path`, and out-of-bounds access
-  is rejected.
+- The plugin operator sets the permitted mount using the absolute path
+  `SOKEL_SYNOLOGY_MOUNT_ROOT` (default `/watch`). Credential editors can select the
+  mount itself or a directory inside it. Use a path relative to the mount, such as
+  `research-intake`, or its absolute in-container path. File operations and watch
+  inventory stay inside the selected credential directory.
+- If your existing deployment uses a different mount point, set
+  `SOKEL_SYNOLOGY_MOUNT_ROOT` to that in-container mount path and restart the plugin.
+  Give each deployment only mounts its credential editors can access.
 
 ## Events
 
@@ -55,9 +61,8 @@ directories, `._*` (AppleDouble), `~$*` (Office locks), `Thumbs.db`, `.DS_Store`
    ```
    (The sleep avoids being overwritten by DSM's own startup initialization.) After
    creating it, run it manually once to take effect immediately.
-3. **Permissions**: files on the volume are owned by a DSM user. The container defaults
-   to root, which works fine; to lock it down, set `user: "<uid>:<gid>"` in the compose
-   file to an account with read/write access to that shared folder.
+3. **Permissions**: the official image drops to an unprivileged user before starting
+   the plugin. Grant that user the minimum permissions needed on the mounted share.
 4. Avoid pointing the watched directory at the whole `/volume1` (too much junk, watch
    count explodes); create a credential per business subdirectory instead.
 
@@ -66,7 +71,7 @@ directories, `._*` (AppleDouble), `~$*` (Office locks), `Thumbs.db`, `.DS_Store`
 ```bash
 # 1) Platform side: create a "synology" entry in plugin management (custom / nats transport), get the default group's token
 # 2) Build the image (from the repo root)
-docker build -f plugin-builtin/synology/Dockerfile -t synology:latest .
+docker build --build-arg PLUGIN=synology -t synology:latest .
 # 3) Adjust env/mounts based on the docker-compose.yml sample, start the project in Container Manager
 # 4) Platform credential management: create a credential for synology, with path set to the in-container path (e.g. /watch/research-intake)
 # 5) Canvas: on the event trigger node, pick synology + subscribe to file_created → downstream read_file (bind the credential's "variable" to the trigering credential_id)
@@ -75,8 +80,9 @@ docker build -f plugin-builtin/synology/Dockerfile -t synology:latest .
 ## Local dev smoke test
 
 ```bash
-SOKEL_ENDPOINT=https://<platform-address> SOKEL_TOKEN=skp_xxx SOKEL_INSTANCE_ID=nas-dev go run .
-# point the credential's path at any local directory, drop files into it, and watch the event log
+SOKEL_SYNOLOGY_MOUNT_ROOT=/absolute/path/to/nas-fixtures \
+  SOKEL_ENDPOINT=https://<platform-address> SOKEL_TOKEN=skp_xxx SOKEL_INSTANCE_ID=nas-dev go run .
+# point the credential's path at a directory inside nas-fixtures
 ```
 
 Testing: `go test -race ./...` (includes settle/ignore/dynamic-subdirectory cases against

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"github.com/sokel-dev/sokel-plugin-sdk/contract"
 	"os"
 	"path/filepath"
 	"sync"
@@ -10,6 +9,8 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"github.com/sokel-dev/sokel-plugin-sdk/contract"
+	"github.com/sokel-dev/sokel-plugin-sdk/plugin"
 )
 
 // Ignore rules: Synology junk/temp files are always ignored; credential-appended substrings take effect; normal files pass through.
@@ -75,15 +76,9 @@ func TestWatcherKeepsMetadataWithinCredentialRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	var reported []string
-	fw := newFSWatcher(watchCfg{root: root, settle: time.Hour}, func(_, path string, _ os.FileInfo) {
+	fw := newFSWatcher(watchCfg{root: root, settle: time.Hour}, fixtureWatchRoot(t, root), func(_, path string, _ os.FileInfo) {
 		reported = append(reported, path)
 	})
-	confined, err := os.OpenRoot(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer confined.Close()
-	fw.root = confined
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		t.Fatal(err)
@@ -110,6 +105,42 @@ func TestWatcherKeepsMetadataWithinCredentialRoot(t *testing.T) {
 	fw.settleCheck(inside)
 	if len(reported) != 1 || reported[0] != inside {
 		t.Fatalf("unexpected watcher metadata events: %v", reported)
+	}
+}
+
+func fixtureWatchRoot(t *testing.T, dir string) *os.Root {
+	t.Helper()
+	t.Setenv(mountRootEnv, dir)
+	root, err := openWatchRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { root.Close() })
+	return root
+}
+
+type sourceCredentialTestCtx struct {
+	plugin.SourceCtx
+	done   <-chan struct{}
+	path   string
+	status string
+}
+
+func (c *sourceCredentialTestCtx) Credential() map[string]string {
+	return map[string]string{"path": c.path}
+}
+
+func (c *sourceCredentialTestCtx) ReportStatus(status, _ string) { c.status = status }
+func (c *sourceCredentialTestCtx) Done() <-chan struct{}         { return c.done }
+
+func TestWatchSourceRejectsDirectoryOutsideMount(t *testing.T) {
+	mount, other := t.TempDir(), t.TempDir()
+	t.Setenv(mountRootEnv, mount)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	source := &sourceCredentialTestCtx{done: ctx.Done(), path: other}
+	if err := runWatchSource(source); err != nil || source.status != "error" {
+		t.Fatalf("runWatchSource status=%q err=%v", source.status, err)
 	}
 }
 
@@ -145,7 +176,7 @@ func TestFSWatcherLifecycle(t *testing.T) {
 
 	var mu sync.Mutex
 	events := map[string][]string{} // kind -> paths
-	fw := newFSWatcher(watchCfg{root: root, include: map[string]bool{}, settle: 150 * time.Millisecond},
+	fw := newFSWatcher(watchCfg{root: root, include: map[string]bool{}, settle: 150 * time.Millisecond}, fixtureWatchRoot(t, root),
 		func(kind, path string, _ os.FileInfo) {
 			mu.Lock()
 			events[kind] = append(events[kind], filepath.Base(path))
@@ -215,7 +246,7 @@ func TestFSWatcherNewSubdir(t *testing.T) {
 	root := t.TempDir()
 	var mu sync.Mutex
 	var created []string
-	fw := newFSWatcher(watchCfg{root: root, include: map[string]bool{}, settle: 150 * time.Millisecond},
+	fw := newFSWatcher(watchCfg{root: root, include: map[string]bool{}, settle: 150 * time.Millisecond}, fixtureWatchRoot(t, root),
 		func(kind, path string, _ os.FileInfo) {
 			if kind == "created" {
 				mu.Lock()

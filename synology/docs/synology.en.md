@@ -9,6 +9,7 @@ The plugin detects changes through inotify, and **inotify does not work across n
 1. Create a container from this repository's image in Synology Container Manager.
 2. **Bind-mount** the volume directory to watch into the container, such as `/volume1/research` → `/watch`.
 3. Set the platform URL and connection token through `SOKEL_ENDPOINT` / `SOKEL_TOKEN` environment variables.
+4. If you use a mount point other than `/watch`, set `SOKEL_SYNOLOGY_MOUNT_ROOT` to that absolute in-container path and restart the plugin.
 
 When Windows or Mac users write through SMB, the NAS's smbd writes locally, so events still fire normally.
 See the README in the plugin directory for details, including Synology inotify watch-limit adjustments.
@@ -19,7 +20,7 @@ One credential represents one watched subdirectory. Create multiple credentials 
 
 | Field | Description |
 |---|---|
-| **Watch directory** | The path **inside the container**, beneath the mount point, such as `/watch/研报入库`. |
+| **Watch directory** | The configured mount itself or a directory inside it, such as `/watch/intake` or `intake` relative to the mount. |
 | Extension filter | Comma-separated, such as `pdf,docx`. Empty means all extensions. |
 | Ignore patterns | Comma-separated substrings. Synology housekeeping directories such as `@eaDir` and `#recycle` are always ignored. |
 | Settle seconds | Report only after a file has been quiet for N seconds and its size has stabilized. Defaults to 2. |

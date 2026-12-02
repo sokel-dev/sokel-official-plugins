@@ -90,7 +90,7 @@ func listDir(ctx plugin.Ctx, in *ListDirIn) (*ListDirOut, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir, err := root.OpenRoot(p)
+	dir, err := openRootDir(root, p)
 	if err != nil {
 		return nil, fmt.Errorf("读取目录失败: %w", err)
 	}
@@ -179,11 +179,36 @@ func orDot(p string) string {
 
 func openCredentialRoot(ctx plugin.Ctx) (*os.Root, error) {
 	cred := sokel.CredentialAs[Cred](ctx)
-	root := strings.TrimSpace(cred.Path)
-	if root == "" {
+	if strings.TrimSpace(cred.Path) == "" {
 		return nil, fmt.Errorf("本次调用未带凭证或凭证未配置监听目录 path（操作路径以它为界）")
 	}
-	return os.OpenRoot(filepath.Clean(root))
+	return openWatchRoot(cred.Path)
+}
+
+const mountRootEnv = "SOKEL_SYNOLOGY_MOUNT_ROOT"
+
+func openWatchRoot(path string) (*os.Root, error) {
+	mountPath := strings.TrimSpace(env(mountRootEnv, "/watch"))
+	if !filepath.IsAbs(mountPath) {
+		return nil, fmt.Errorf("%s must be an absolute mount path", mountRootEnv)
+	}
+	mountPath = filepath.Clean(mountPath)
+	rel, err := rootRelativePath(mountPath, strings.TrimSpace(path))
+	if err != nil {
+		return nil, err
+	}
+	mount, err := os.OpenRoot(mountPath)
+	if err != nil {
+		return nil, fmt.Errorf("open Synology mount root: %w", err)
+	}
+	defer mount.Close()
+	return openRootDir(mount, rel)
+}
+
+func openRootDir(root *os.Root, name string) (*os.Root, error) {
+	// A final dot forces the requested name to be opened as a directory on Unix.
+	// In particular, inspecting a FIFO as a directory must not block.
+	return root.OpenRoot(name + string(os.PathSeparator) + ".")
 }
 
 // rootRelativePath accepts absolute paths returned by the plugin. os.Root enforces
@@ -227,17 +252,16 @@ func healthCheck(ctx plugin.Ctx, _ *HealthCheckIn) (*HealthCheckOut, error) {
 	if err != nil {
 		return &HealthCheckOut{Message: err.Error()}, nil
 	}
-	st, err := os.Stat(cfg.root)
+	root, err := openWatchRoot(cfg.root)
 	if err != nil {
 		return &HealthCheckOut{Path: cfg.root, Message: fmt.Sprintf(
 			"监听目录不可访问: %v（对照 docker 的 -v：凭证填的是**容器内**路径）", err)}, nil
 	}
-	if !st.IsDir() {
-		return &HealthCheckOut{Path: cfg.root, Message: cfg.root + " 不是目录"}, nil
-	}
-	ents, err := os.ReadDir(cfg.root)
+	defer root.Close()
+	path := filepath.Clean(root.Name())
+	ents, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
-		return &HealthCheckOut{Path: cfg.root, Message: fmt.Sprintf(
+		return &HealthCheckOut{Path: path, Message: fmt.Sprintf(
 			"目录读不了: %v（容器用户对挂载卷没有读权限）", err)}, nil
 	}
 	n := 0
@@ -246,8 +270,8 @@ func healthCheck(ctx plugin.Ctx, _ *HealthCheckIn) (*HealthCheckOut, error) {
 			n++
 		}
 	}
-	return &HealthCheckOut{OK: true, Path: cfg.root, Entries: n,
-		Message: fmt.Sprintf("监听目录就绪（%s，第一层 %d 项）", cfg.root, n)}, nil
+	return &HealthCheckOut{OK: true, Path: path, Entries: n,
+		Message: fmt.Sprintf("监听目录就绪（%s，第一层 %d 项）", path, n)}, nil
 }
 
 func main() {

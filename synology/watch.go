@@ -71,11 +71,11 @@ type watchCfg struct {
 }
 
 func parseWatchCfg(cred map[string]string) (watchCfg, error) {
-	root := filepath.Clean(strings.TrimSpace(cred["path"]))
-	if root == "" || root == "." {
+	root := strings.TrimSpace(cred["path"])
+	if root == "" {
 		return watchCfg{}, fmt.Errorf("凭证未配置监听目录 path")
 	}
-	cfg := watchCfg{root: root, include: map[string]bool{}, settle: 2 * time.Second}
+	cfg := watchCfg{root: filepath.Clean(root), include: map[string]bool{}, settle: 2 * time.Second}
 	for _, e := range strings.Split(cred["include"], ",") {
 		if e = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(e), ".")); e != "" {
 			cfg.include[e] = true
@@ -133,8 +133,8 @@ type pendingFile struct {
 	size  int64 // the size last observed; a mismatch at settle-check time means still being written, so the timer resets
 }
 
-func newFSWatcher(cfg watchCfg, emit func(kind, path string, info os.FileInfo)) *fsWatcher {
-	return &fsWatcher{cfg: cfg, emit: emit, known: map[string]bool{}, pending: map[string]*pendingFile{}}
+func newFSWatcher(cfg watchCfg, root *os.Root, emit func(kind, path string, info os.FileInfo)) *fsWatcher {
+	return &fsWatcher{cfg: cfg, emit: emit, root: root, known: map[string]bool{}, pending: map[string]*pendingFile{}}
 }
 
 // addTree: recursively adds watches + inventories existing files. When fire=true,
@@ -150,7 +150,7 @@ func (fw *fsWatcher) addTree(path string, fire bool) error {
 	if info, err := fw.root.Lstat(rel); err != nil || !info.IsDir() {
 		return nil
 	}
-	dir, err := fw.root.OpenRoot(rel)
+	dir, err := openRootDir(fw.root, rel)
 	if err != nil {
 		return nil // ignore inaccessible or removed subtrees
 	}
@@ -284,12 +284,6 @@ func (fw *fsWatcher) removed(path string) {
 
 // run: the main loop. Exits as soon as ctx is canceled (credential removed/changed).
 func (fw *fsWatcher) run(ctx context.Context) error {
-	root, err := os.OpenRoot(fw.cfg.root)
-	if err != nil {
-		return fmt.Errorf("open watch root: %w", err)
-	}
-	fw.root = root
-	defer root.Close()
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		return fmt.Errorf("创建 fsnotify watcher 失败: %w", err)
@@ -355,11 +349,14 @@ func runWatchSource(ctx plugin.SourceCtx) error {
 		<-ctx.Done()
 		return nil
 	}
-	if st, serr := os.Stat(cfg.root); serr != nil || !st.IsDir() {
-		ctx.ReportStatus("error", fmt.Sprintf("监听目录不可用：%s（确认已把 NAS 卷挂载进容器且路径正确）", cfg.root))
+	root, err := openWatchRoot(cfg.root)
+	if err != nil {
+		ctx.ReportStatus("error", fmt.Sprintf("监听目录不可用：%s（确认已把 NAS 卷挂载进容器且路径正确）：%v", cfg.root, err))
 		<-ctx.Done()
 		return nil
 	}
+	defer root.Close()
+	cfg.root = filepath.Clean(root.Name())
 
 	emit := func(kind, path string, info os.FileInfo) {
 		name := filepath.Base(path)
@@ -392,7 +389,7 @@ func runWatchSource(ctx plugin.SourceCtx) error {
 		}
 	}
 
-	fw := newFSWatcher(cfg, emit)
+	fw := newFSWatcher(cfg, root, emit)
 	done := make(chan error, 1)
 	go func() { done <- fw.run(ctx) }()
 

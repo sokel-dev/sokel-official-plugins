@@ -29,6 +29,7 @@ func (c *fileTestCtx) UploadReader(name, mediaType string, reader io.Reader) (*p
 
 func TestFileOperationsWithinCredentialRoot(t *testing.T) {
 	root := t.TempDir()
+	t.Setenv(mountRootEnv, root)
 	ctx := &fileTestCtx{root: root}
 	if err := os.Mkdir(filepath.Join(root, "incoming"), 0o755); err != nil {
 		t.Fatal(err)
@@ -73,6 +74,7 @@ func TestFileOperationsWithinCredentialRoot(t *testing.T) {
 func TestFileOperationsStayWithinCredentialRoot(t *testing.T) {
 	parent := t.TempDir()
 	root := filepath.Join(parent, "workspace")
+	t.Setenv(mountRootEnv, root)
 	neighbor := filepath.Join(parent, "neighbor")
 	for _, dir := range []string{root, neighbor} {
 		if err := os.Mkdir(dir, 0o755); err != nil {
@@ -107,5 +109,53 @@ func TestFileOperationsStayWithinCredentialRoot(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(neighbor, "processed")); !os.IsNotExist(err) {
 		t.Fatalf("neighbor directory was affected: %v", err)
+	}
+}
+
+func TestOperatorMountRestrictsCredentialDirectory(t *testing.T) {
+	parent := t.TempDir()
+	mount := filepath.Join(parent, "mount")
+	workspace := filepath.Join(mount, "workspace")
+	sibling := filepath.Join(parent, "mount-sibling")
+	for _, dir := range []string{workspace, sibling} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(mount, "notes.txt"), []byte("sample text"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("workspace", filepath.Join(mount, "intake")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("..", "mount-sibling"), filepath.Join(mount, "neighbor")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(mountRootEnv, mount)
+	for _, tc := range []struct{ path, want string }{
+		{mount, mount}, {".", mount}, {workspace, workspace}, {" workspace ", workspace}, {"intake", filepath.Join(mount, "intake")},
+	} {
+		root, err := openWatchRoot(tc.path)
+		if err != nil {
+			t.Fatalf("open %q: %v", tc.path, err)
+		}
+		if name := filepath.Clean(root.Name()); name != tc.want {
+			t.Errorf("open %q = %q, want %q", tc.path, name, tc.want)
+		}
+		root.Close()
+	}
+	for _, path := range []string{sibling, "../mount-sibling", "neighbor", "notes.txt"} {
+		ctx := &fileTestCtx{root: path}
+		if _, err := listDir(ctx, &ListDirIn{}); err == nil {
+			t.Errorf("listDir accepted %q as a credential directory", path)
+		}
+		out, err := healthCheck(ctx, &HealthCheckIn{})
+		if err != nil || out.OK {
+			t.Errorf("healthCheck(%q) = %+v, %v", path, out, err)
+		}
+	}
+	out, err := healthCheck(&fileTestCtx{root: "intake"}, &HealthCheckIn{})
+	if err != nil || !out.OK || out.Path != filepath.Join(mount, "intake") {
+		t.Fatalf("healthCheck accepted mount subdirectory: %+v, %v", out, err)
 	}
 }

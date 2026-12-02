@@ -14,7 +14,7 @@ import (
 // Read it with sokel.CredentialAs[Cred](ctx), not ctx.Credential()["raw key"]: a misspelled
 // raw key compiles fine and silently binds nothing.
 type Cred struct {
-	Path          string `sokel:"path" label:"监听目录"`
+	Path          string `sokel:"path" label:"Watch directory"`
 	Include       string `sokel:"include,optional" label:"扩展名过滤"`
 	Ignore        string `sokel:"ignore,optional" label:"忽略模式"`
 	SettleSeconds string `sokel:"settle_seconds,optional" label:"落定秒数" default:"2"`
@@ -25,10 +25,10 @@ func credentialContract() []contract.Field {
 	return []contract.Field{
 		{
 			Name:     "path",
-			Label:    "监听目录",
+			Label:    "Watch directory",
 			Type:     contract.ParamType("text"),
 			Required: true,
-			Desc:     "容器内路径（挂载点下子目录），如 /watch/研报入库",
+			Desc:     "A directory inside the mount configured by the plugin operator. Use an absolute container path such as /watch/intake or a path relative to the mount such as intake.",
 		},
 		{
 			Name:  "include",
