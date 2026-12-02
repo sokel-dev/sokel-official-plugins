@@ -25,6 +25,7 @@ package main
 //go:generate go run github.com/sokel-dev/sokel-plugin-sdk/cmd/sokel-gen@v0.7.8 generate .
 import (
 	"fmt"
+	"io/fs"
 	"log"
 	"mime"
 	"os"
@@ -42,16 +43,14 @@ import (
 // —— operations ——
 
 func readFile(ctx plugin.Ctx, in *ReadFileIn) (*ReadFileOut, error) {
-	p, err := jailPath(ctx, in.Path)
+	root, err := openCredentialRoot(ctx)
 	if err != nil {
 		return nil, err
 	}
-	st, err := os.Stat(p)
+	defer root.Close()
+	p, err := rootRelativePath(root.Name(), in.Path)
 	if err != nil {
-		return nil, fmt.Errorf("读取文件信息失败: %w", err)
-	}
-	if st.IsDir() {
-		return nil, fmt.Errorf("%s 是目录，不是文件", in.Path)
+		return nil, err
 	}
 	mt := mime.TypeByExtension(filepath.Ext(p))
 	if mt == "" {
@@ -62,11 +61,18 @@ func readFile(ctx plugin.Ctx, in *ReadFileIn) (*ReadFileOut, error) {
 	// which isn't just slower, it blows up the process outright. There used to be a
 	// 200MB cap for this reason; once streaming was in place the cap became meaningless
 	// and was removed.
-	rf, err := os.Open(p)
+	rf, err := root.OpenFile(p, readOnlyFlags, 0)
 	if err != nil {
 		return nil, fmt.Errorf("打开文件失败: %w", err)
 	}
 	defer rf.Close()
+	st, err := rf.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("读取文件信息失败: %w", err)
+	}
+	if !st.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", in.Path)
+	}
 	f, err := ctx.UploadReader(filepath.Base(p), mt, rf)
 	if err != nil {
 		return nil, fmt.Errorf("上传平台文件层失败: %w", err)
@@ -75,11 +81,21 @@ func readFile(ctx plugin.Ctx, in *ReadFileIn) (*ReadFileOut, error) {
 }
 
 func listDir(ctx plugin.Ctx, in *ListDirIn) (*ListDirOut, error) {
-	p, err := jailPath(ctx, orDot(in.Dir))
+	root, err := openCredentialRoot(ctx)
 	if err != nil {
 		return nil, err
 	}
-	ents, err := os.ReadDir(p)
+	defer root.Close()
+	p, err := rootRelativePath(root.Name(), orDot(in.Dir))
+	if err != nil {
+		return nil, err
+	}
+	dir, err := root.OpenRoot(p)
+	if err != nil {
+		return nil, fmt.Errorf("读取目录失败: %w", err)
+	}
+	defer dir.Close()
+	ents, err := fs.ReadDir(dir.FS(), ".")
 	if err != nil {
 		return nil, fmt.Errorf("读取目录失败: %w", err)
 	}
@@ -95,48 +111,58 @@ func listDir(ctx plugin.Ctx, in *ListDirIn) (*ListDirOut, error) {
 			size = info.Size()
 			mtime = info.ModTime().Format(time.RFC3339)
 		}
-		res = append(res, schema.DirEntry{Name: e.Name(), Path: filepath.Join(p, e.Name()), IsDir: e.IsDir(), Size: size, Mtime: mtime})
+		res = append(res, schema.DirEntry{Name: e.Name(), Path: filepath.Join(root.Name(), p, e.Name()), IsDir: e.IsDir(), Size: size, Mtime: mtime})
 	}
 	return &ListDirOut{Entries: res, Count: len(res)}, nil
 }
 
 func moveFile(ctx plugin.Ctx, in *MoveFileIn) (*MoveFileOut, error) {
-	src, err := jailPath(ctx, in.Path)
+	root, err := openCredentialRoot(ctx)
 	if err != nil {
 		return nil, err
 	}
-	dst, err := jailPath(ctx, in.To)
+	defer root.Close()
+	src, err := rootRelativePath(root.Name(), in.Path)
+	if err != nil {
+		return nil, err
+	}
+	dst, err := rootRelativePath(root.Name(), in.To)
 	if err != nil {
 		return nil, err
 	}
 	// Target is a directory (explicit trailing /, or an existing directory) → append the original file name.
 	if strings.HasSuffix(in.To, "/") {
 		dst = filepath.Join(dst, filepath.Base(src))
-	} else if st, serr := os.Stat(dst); serr == nil && st.IsDir() {
+	} else if st, serr := root.Stat(dst); serr == nil && st.IsDir() {
 		dst = filepath.Join(dst, filepath.Base(src))
 	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+	if err := root.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return nil, fmt.Errorf("创建目标目录失败: %w", err)
 	}
-	if err := os.Rename(src, dst); err != nil {
+	if err := root.Rename(src, dst); err != nil {
 		return nil, fmt.Errorf("移动失败: %w", err)
 	}
-	return &MoveFileOut{OK: true, To: dst}, nil
+	return &MoveFileOut{OK: true, To: filepath.Join(root.Name(), dst)}, nil
 }
 
 func deleteFile(ctx plugin.Ctx, in *DeleteFileIn) (*DeleteFileOut, error) {
-	p, err := jailPath(ctx, in.Path)
+	root, err := openCredentialRoot(ctx)
 	if err != nil {
 		return nil, err
 	}
-	st, err := os.Stat(p)
+	defer root.Close()
+	p, err := rootRelativePath(root.Name(), in.Path)
+	if err != nil {
+		return nil, err
+	}
+	st, err := root.Stat(p)
 	if err != nil {
 		return nil, fmt.Errorf("读取文件信息失败: %w", err)
 	}
 	if st.IsDir() {
 		return nil, fmt.Errorf("拒绝删除目录：%s（本操作只删文件）", in.Path)
 	}
-	if err := os.Remove(p); err != nil {
+	if err := root.Remove(p); err != nil {
 		return nil, fmt.Errorf("删除失败: %w", err)
 	}
 	return &DeleteFileOut{OK: true}, nil
@@ -151,16 +177,18 @@ func orDot(p string) string {
 	return p
 }
 
-func jailPath(ctx sokel.Ctx, p string) (string, error) {
+func openCredentialRoot(ctx plugin.Ctx) (*os.Root, error) {
 	cred := sokel.CredentialAs[Cred](ctx)
 	root := strings.TrimSpace(cred.Path)
 	if root == "" {
-		return "", fmt.Errorf("本次调用未带凭证或凭证未配置监听目录 path（操作路径以它为界）")
+		return nil, fmt.Errorf("本次调用未带凭证或凭证未配置监听目录 path（操作路径以它为界）")
 	}
-	return jailTo(filepath.Clean(root), p)
+	return os.OpenRoot(filepath.Clean(root))
 }
 
-func jailTo(root, p string) (string, error) {
+// rootRelativePath accepts absolute paths returned by the plugin. os.Root enforces
+// the boundary again while resolving the relative path on the filesystem.
+func rootRelativePath(root, p string) (string, error) {
 	if strings.TrimSpace(p) == "" {
 		return "", fmt.Errorf("path 为空")
 	}
@@ -168,11 +196,11 @@ func jailTo(root, p string) (string, error) {
 	if !filepath.IsAbs(p) {
 		abs = filepath.Join(root, p)
 	}
-	abs = filepath.Clean(abs)
-	if abs != root && !strings.HasPrefix(abs, root+string(filepath.Separator)) {
+	rel, err := filepath.Rel(root, abs)
+	if err != nil || !filepath.IsLocal(rel) {
 		return "", fmt.Errorf("路径越界：%s 不在监听目录 %s 内", p, root)
 	}
-	return abs, nil
+	return rel, nil
 }
 
 func env(k, def string) string {

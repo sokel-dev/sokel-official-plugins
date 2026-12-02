@@ -36,21 +36,21 @@ func TestIsIgnoredName(t *testing.T) {
 }
 
 // Path jail: both absolute and relative paths are confined within root; .. traversal and an absolute path outside root are rejected.
-func TestJailTo(t *testing.T) {
+func TestRootRelativePath(t *testing.T) {
 	root := "/watch/研报"
-	if p, err := jailTo(root, "a/b.pdf"); err != nil || p != "/watch/研报/a/b.pdf" {
+	if p, err := rootRelativePath(root, "a/b.pdf"); err != nil || p != "a/b.pdf" {
 		t.Errorf("相对路径: %v %v", p, err)
 	}
-	if p, err := jailTo(root, "/watch/研报/x.pdf"); err != nil || p != "/watch/研报/x.pdf" {
+	if p, err := rootRelativePath(root, "/watch/研报/x.pdf"); err != nil || p != "x.pdf" {
 		t.Errorf("界内绝对路径: %v %v", p, err)
 	}
-	if _, err := jailTo(root, "../其它/x.pdf"); err == nil {
+	if _, err := rootRelativePath(root, "../其它/x.pdf"); err == nil {
 		t.Error(".. 越界应拒绝")
 	}
-	if _, err := jailTo(root, "/etc/passwd"); err == nil {
+	if _, err := rootRelativePath(root, "/watch/其它/x.pdf"); err == nil {
 		t.Error("界外绝对路径应拒绝")
 	}
-	if _, err := jailTo(root, "a/../../x"); err == nil {
+	if _, err := rootRelativePath(root, "a/../../x"); err == nil {
 		t.Error("内嵌 .. 越界应拒绝")
 	}
 }
