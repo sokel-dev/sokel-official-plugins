@@ -13,12 +13,18 @@ package main
 //   - id already seen -> drop (this is how duplicate deliveries are handled).
 // Only the most recent N seen ids are kept — items older than this window already have an
 // older timestamp and won't collide anymore.
+// An undated feed can exceed that window. A checkpoint tracks how far the caller progressed
+// through an unchanged ordered list of undated IDs.
 
 import (
 	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,6 +34,7 @@ import (
 // seenWindow is how many ids the cursor retains. 50 is enough to cover "a batch published at
 // the same instant" without blowing up the cursor size (50 x 8-char hash ≈ 500 bytes).
 const seenWindow = 50
+const undatedMarker = "undated:"
 
 // The cursor's **on-disk shape** is `timestamp|idhash,idhash,…`, e.g.
 //
@@ -39,13 +46,17 @@ const seenWindow = 50
 // no escaping, and lets a human see at a glance "where it's stuck" when something goes wrong.
 // Old cursors (JSON starting with `{`) are still recognized, otherwise a workflow already
 // running would treat it as "no cursor" and start over from scratch.
+// An undated checkpoint uses a separate comma-delimited marker, leaving existing ID hashes intact.
 type cursor struct {
 	// T is the publish time of the newest item in this batch (RFC3339). If the source doesn't
-	// provide a time, this is an empty string and dedup relies entirely on Seen.
+	// provide a time, this is empty and dedup relies on item identities.
 	T string `json:"t,omitempty"`
 	// Seen holds short hashes of recently seen item ids. We store the hash, not the raw value —
 	// some sources use a whole URL as the id.
 	Seen []string `json:"seen,omitempty"`
+
+	undatedDigest string
+	undatedOffset int
 }
 
 func parseCursor(raw string) cursor {
@@ -65,7 +76,15 @@ func parseCursor(raw string) cursor {
 	t, seen, _ := strings.Cut(s, "|")
 	c := cursor{T: strings.TrimSpace(t)}
 	for _, h := range strings.Split(seen, ",") {
-		if h = strings.TrimSpace(h); h != "" {
+		h = strings.TrimSpace(h)
+		if checkpoint, ok := strings.CutPrefix(h, undatedMarker); ok {
+			digest, rawOffset, _ := strings.Cut(checkpoint, ":")
+			if offset, err := strconv.Atoi(rawOffset); digest != "" && err == nil && offset > 0 {
+				c.undatedDigest, c.undatedOffset = digest, offset
+			}
+			continue
+		}
+		if h != "" {
 			c.Seen = append(c.Seen, h)
 		}
 	}
@@ -73,10 +92,17 @@ func parseCursor(raw string) cursor {
 }
 
 func (c cursor) dump() string {
-	if c.T == "" && len(c.Seen) == 0 {
+	if c.T == "" && len(c.Seen) == 0 && c.undatedDigest == "" {
 		return ""
 	}
-	return c.T + "|" + strings.Join(c.Seen, ",")
+	wire := c.T + "|" + strings.Join(c.Seen, ",")
+	if c.undatedDigest != "" {
+		if len(c.Seen) > 0 {
+			wire += ","
+		}
+		wire += undatedMarker + c.undatedDigest + ":" + strconv.Itoa(c.undatedOffset)
+	}
+	return wire
 }
 
 func (c cursor) hasSeen(id string) bool {
@@ -99,8 +125,20 @@ func (c cursor) hasSeen(id string) bool {
 func filterNew(items []schema.Item, cur cursor, max int, firstRun bool) ([]schema.Item, cursor, bool) {
 	sortByTime(items)
 
+	firstUndated := sort.Search(len(items), func(i int) bool { return items[i].PublishedAt == "" })
+	undated := items[firstUndated:]
+	digest := fingerprintUndated(undated)
+	start := 0
+	if digest != "" && digest == cur.undatedDigest && cur.undatedOffset <= len(undated) {
+		start = cur.undatedOffset
+	}
+	checkpoint := len(undated)
+	hasMore := false
 	kept := make([]schema.Item, 0, len(items))
-	for _, it := range items {
+	for i, it := range items {
+		if i >= firstUndated && i-firstUndated < start {
+			continue
+		}
 		if cur.hasSeen(it.ID) {
 			continue
 		}
@@ -111,26 +149,37 @@ func filterNew(items []schema.Item, cur cursor, max int, firstRun bool) ([]schem
 		if cur.T != "" && it.PublishedAt != "" && olderThan(it.PublishedAt, cur.T) {
 			continue
 		}
+		if !firstRun && max > 0 && len(kept) == max {
+			// Stop at the first unseen item after the page. Keep the previous undated
+			// checkpoint if the page ends before reaching any undated items.
+			checkpoint = start
+			if i >= firstUndated {
+				checkpoint = i - firstUndated
+			}
+			hasMore = true
+			break
+		}
 		kept = append(kept, it)
 	}
 
-	hasMore := false
-	if max > 0 && len(kept) > max {
-		// When over the limit, **keep the oldest batch**: the next round continues from
-		// the cursor without skipping anything in between.
-		kept = kept[:max]
-		hasMore = true
-	}
-	if firstRun && len(kept) > 0 {
-		// On the first run, only hand back the most recent batch, to avoid dumping ten
-		// years of history in all at once.
-		if max > 0 && len(kept) > max {
-			kept = kept[len(kept)-max:]
+	if firstRun && max > 0 && len(kept) > max {
+		// Take the newest dated items in chronological order. Fill any remaining
+		// slots with undated items in their original source order.
+		datedCount := sort.Search(len(kept), func(i int) bool { return kept[i].PublishedAt == "" })
+		if datedCount >= max {
+			kept = kept[datedCount-max : datedCount]
+		} else {
+			kept = kept[:max]
 		}
-		hasMore = false
+	}
+	if len(kept) == 0 {
+		return kept, cur, hasMore
 	}
 
 	next := cur
+	if digest != "" && checkpoint > 0 {
+		next.undatedDigest, next.undatedOffset = digest, checkpoint
+	}
 	for _, it := range kept {
 		if it.PublishedAt != "" && newerThan(it.PublishedAt, next.T) {
 			next.T = it.PublishedAt
@@ -143,9 +192,21 @@ func filterNew(items []schema.Item, cur cursor, max int, firstRun bool) ([]schem
 	return kept, next, hasMore
 }
 
-// sortByTime sorts by publish time ascending. Items without a time are placed last, keeping
-// their original relative order — most sources already deliver items newest-first, so reversing
-// that order gives ascending order.
+func fingerprintUndated(items []schema.Item) string {
+	if len(items) == 0 {
+		return ""
+	}
+	digest := sha256.New()
+	var length [binary.MaxVarintLen64]byte
+	for _, item := range items {
+		n := binary.PutUvarint(length[:], uint64(len(item.ID)))
+		digest.Write(length[:n])
+		io.WriteString(digest, item.ID)
+	}
+	return hex.EncodeToString(digest.Sum(nil)[:16])
+}
+
+// sortByTime sorts by publish time ascending and preserves source order among undated items.
 func sortByTime(items []schema.Item) {
 	sort.SliceStable(items, func(i, j int) bool {
 		a, b := items[i].PublishedAt, items[j].PublishedAt
