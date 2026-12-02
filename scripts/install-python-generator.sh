@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Match each Python runtime's pinned SDK without asking the Go proxy to resolve its latest tag.
+# Match each plugin's checked-in Python contract format using checksummed generator releases.
 set -euo pipefail
 
 case "$1" in

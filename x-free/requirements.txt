@@ -1,3 +1,4 @@
-sokel-plugin-sdk @ https://github.com/sokel-dev/sokel-plugin-sdk/archive/refs/tags/v0.7.8.tar.gz#subdirectory=sdk-python
+# Pin the upstream commit containing the same-origin discovery fix until it has a Python release.
+sokel-plugin-sdk @ https://github.com/sokel-dev/sokel-plugin-sdk/archive/70750367330a2e655d65a3004518e6e64373b8a8.tar.gz#subdirectory=sdk-python
 # Includes the September 2026 transaction-ID update absent from PyPI 0.3.0.
 tweetkit-x @ https://github.com/nsozturk/tweetkit-x/archive/d42503a936f80eb0af2e9856a0fbd392cc4a750c.tar.gz
