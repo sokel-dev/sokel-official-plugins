@@ -24,7 +24,7 @@ docker run -d --restart unless-stopped \
 
 ## 插件列表
 
-本仓库包含 **104 个集成**。八批扩展新增了 **68 个集成，提供 491 个操作和 9 个事件**。所有 Go 和 Python 插件均使用 SDK **v0.7.8**。各插件的已发布版本、容器镜像、配置要求和使用指南以[插件目录](https://plugins.sokel.dev/)为准。
+本仓库包含 **104 个集成**。八批扩展新增了 **68 个集成，提供 491 个操作和 9 个事件**。各插件的 SDK 版本固定在各自的 `go.mod` 或 `requirements.txt` 中。各插件的已发布版本、容器镜像、配置要求和使用指南以[插件目录](https://plugins.sokel.dev/)为准。
 
 | 目录 | 名称 | 用途 | 发布状态 |
 |---|---|---|---|
@@ -137,7 +137,14 @@ docker run -d --restart unless-stopped \
 
 ```bash
 docker build --build-arg PLUGIN=telegram-bot -t sokel-plugin-telegram-bot .   # Go 插件共用一份镜像配方
-cd telegram-bot && go generate ./... && go test ./...                         # 改了插件 schema 之后
+```
+
+修改 Go 插件的 schema 后，和 CI 一样使用插件的 `go.mod` 指定的生成器。
+
+```bash
+cd telegram-bot
+GOFLAGS=-mod=mod go run github.com/sokel-dev/sokel-plugin-sdk/cmd/sokel-gen generate .
+go test ./...
 ```
 
 Release 流水线发布 linux/amd64 和 linux/arm64 的版本镜像，并将真实摘要写入插件目录。独立的 Images 流水线从 `main` 提供 `:latest` 和 `:sha-<提交>` 标签。部署时使用目录中同时固定版本和摘要的完整镜像引用。
@@ -149,7 +156,15 @@ docker build -f youtube/Dockerfile -t sokel-plugin-youtube youtube
 cd youtube && pip install -r requirements.txt && python -m unittest discover -v
 ```
 
-CI 检查两种运行时。Python 契约用 SDK v0.7.6 的 `sokel-gen generate .` 重新生成。
+在 Linux x86-64 上，从仓库根目录运行以下命令，使用与 CI 相同的固定版本生成器。
+
+```bash
+bash scripts/install-python-generator.sh youtube
+cd youtube
+"$(go env GOPATH)/bin/sokel-gen" generate .
+```
+
+其他平台请选用对应平台的 `sokel-gen`，SDK 发布版本需与 [youtube/requirements.txt](youtube/requirements.txt) 中的版本一致。
 
 ## 发版
 
@@ -159,8 +174,7 @@ CI 检查两种运行时。Python 契约用 SDK v0.7.6 的 `sokel-gen generate .
 git tag discord/v1.0.1 && git push origin discord/v1.0.1
 ```
 
-Release 流水线随即构建 `ghcr.io/sokel-dev/sokel-plugin-discord:1.0.1`，重写它在[插件目录](https://github.com/sokel-dev/sokel-registry)里的条目
-（契约取自 `sokel-gen export`、`plugin.version`、按摘要钉死的镜像），用目录自己的准入检查和版本门校验，到那边开 PR，并在本仓发一个 GitHub release。
+Release 流水线按摘要推送构建结果，并重写它在[插件目录](https://github.com/sokel-dev/sokel-registry)里的条目。条目包含 `sokel-gen export` 导出的契约、`plugin.version` 和固定摘要的镜像引用。目录的准入和版本检查通过后，流水线才给镜像打上 `ghcr.io/sokel-dev/sokel-plugin-discord:1.0.1` 标签，提交目录 PR，并在本仓创建 GitHub release。
 合并那个 PR，新版本就上了目录页。版本号必须比条目现有的高；首次发版会使用导出的契约、本地使用文档和本地翻译文件创建条目（新插件使用英文原文与 `locales/zh-CN.json`，旧插件仍兼容 `locales/en.json`），镜像摘要取自实际构建结果；schema 导出缺少的展示或部署元数据取自同名的本地 `manifest.yml` 或 `sokel.yaml`，导出中已有的字段优先；目录 PR 仍须维护者审核。
 
 **一次最多推三个标签**：一次推送里标签超过三个时，GitHub 对其中任何一个都不触发工作流，所以给一堆插件打完标签后 `git push --tags` 什么都不会发布。要三个一组地推。

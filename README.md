@@ -32,7 +32,7 @@ README and `docs/` explain what it needs.
 
 ## Plugins
 
-The repository contains **104 integrations**. The eight expansion batches added **68 integrations with 491 operations and 9 events**. All Go and Python plugins use SDK **v0.7.8**. Find each released version, container image, configuration and usage guide in the [plugin registry](https://plugins.sokel.dev/).
+The repository contains **104 integrations**. The eight expansion batches added **68 integrations with 491 operations and 9 events**. Each plugin pins its SDK version in `go.mod` or `requirements.txt`. Find each released version, container image, configuration and usage guide in the [plugin registry](https://plugins.sokel.dev/).
 
 | Directory | Name | What it does | Release status |
 |---|---|---|---|
@@ -145,7 +145,14 @@ The repository contains **104 integrations**. The eight expansion batches added 
 
 ```bash
 docker build --build-arg PLUGIN=telegram-bot -t sokel-plugin-telegram-bot .   # shared recipe for Go plugins
-cd telegram-bot && go generate ./... && go test ./...                         # after changing a plugin's schema
+```
+
+After changing a Go plugin's schema, run the generator from that plugin's `go.mod`, as CI does.
+
+```bash
+cd telegram-bot
+GOFLAGS=-mod=mod go run github.com/sokel-dev/sokel-plugin-sdk/cmd/sokel-gen generate .
+go test ./...
 ```
 
 The Release workflow publishes versioned images for linux/amd64 and linux/arm64 and records their
@@ -159,7 +166,17 @@ docker build -f youtube/Dockerfile -t sokel-plugin-youtube youtube
 cd youtube && pip install -r requirements.txt && python -m unittest discover -v
 ```
 
-CI checks both runtimes. Regenerate Python contracts with `sokel-gen generate .` (SDK v0.7.6).
+On Linux x86-64, run these commands from the repository root to use the same pinned Python
+generator as CI.
+
+```bash
+bash scripts/install-python-generator.sh youtube
+cd youtube
+"$(go env GOPATH)/bin/sokel-gen" generate .
+```
+
+On other systems, use the `sokel-gen` build for your platform from the SDK release that matches
+the version in [youtube/requirements.txt](youtube/requirements.txt).
 
 ## Releasing
 

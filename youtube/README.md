@@ -24,6 +24,8 @@ Python 程序再解析 stdout —— 中间多一层进程与文本解析，错�
 
 ## 开发
 
+在 `youtube/` 目录执行以下命令。生成器版本应与 [requirements.txt](requirements.txt) 中的 SDK 一致，安装方式见[仓库构建指南](../README.zh-CN.md#构建)。
+
 ```bash
 uv venv && uv pip install -r requirements.txt
 sokel-gen generate .          # 改了 manifest.yml 就重新生成
