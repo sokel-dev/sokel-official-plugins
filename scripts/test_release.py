@@ -14,6 +14,22 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ReleaseTest(unittest.TestCase):
+    def test_release_version_must_be_a_valid_image_tag_before_building(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text())
+        steps = workflow['jobs']['release']['steps']
+        parse = next(step for step in steps if step.get('id') == 'tag')['run']
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / 'output'
+            for version, expected in (('v1.2.3+metadata', False), ('v1.2.3-rc.1', True)):
+                env = {**os.environ, 'GITHUB_OUTPUT': str(output),
+                       'GITHUB_REPOSITORY_OWNER': 'example', 'GITHUB_REF_NAME': f'demo/{version}'}
+                result = subprocess.run(['bash', '-e', '-c', parse], env=env, capture_output=True)
+                self.assertEqual(result.returncode == 0, expected, version)
+                if expected:
+                    self.assertIn('semver=1.2.3-rc.1', output.read_text().splitlines())
+                else:
+                    self.assertFalse(output.exists())
+
     def test_version_tag_is_published_only_after_catalog_admission(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text())
         steps = workflow['jobs']['release']['steps']

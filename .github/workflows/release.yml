@@ -34,10 +34,15 @@ jobs:
         id: tag
         run: |
           plugin="${GITHUB_REF_NAME%%/*}"; version="${GITHUB_REF_NAME#*/}"
+          semver="${version#v}"
+          if [[ "$semver" == "$version" || ! "$semver" =~ ^[0-9][A-Za-z0-9_.-]{0,127}$ ]]; then
+            echo "::error::The release version must begin with v and form a valid image tag"
+            exit 1
+          fi
           {
             echo "plugin=$plugin"
             echo "version=$version"
-            echo "semver=${version#v}"
+            echo "semver=$semver"
             echo "image=ghcr.io/$GITHUB_REPOSITORY_OWNER/sokel-plugin-$plugin"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
