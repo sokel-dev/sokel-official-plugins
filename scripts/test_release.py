@@ -65,6 +65,19 @@ class ReleaseTest(unittest.TestCase):
                 subprocess.run(['bash', '-e', '-c', access['run']], env=env, check=True)
             self.assertEqual(output.read_text().splitlines(), ['can_push=true', 'can_push=false'])
 
+    def test_python_images_carry_release_versions_only_for_versioned_builds(self):
+        release = yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text())
+        build = next(step for step in release['jobs']['release']['steps'] if step.get('id') == 'build')
+        self.assertIn('VERSION=${{ steps.tag.outputs.version }}', build['with']['build-args'])
+        images = yaml.safe_load((ROOT / '.github/workflows/images.yml').read_text())
+        rolling = next(step for step in images['jobs']['image']['steps'] if 'docker/build-push-action' in step.get('uses', ''))
+        self.assertIn("VERSION=${{ matrix.runtime == 'go' && steps.meta.outputs.version || '' }}",
+                      rolling['with']['build-args'])
+        for name in ('youtube', 'x-free'):
+            dockerfile = (ROOT / name / 'Dockerfile').read_text().splitlines()
+            self.assertIn('ARG VERSION=', dockerfile)
+            self.assertIn('ENV PYTHONUNBUFFERED=1 SOKEL_VERSION=${VERSION}', dockerfile)
+
     def release_entry(self, export, entry=None, source_manifest=None, manifest_name='manifest.yml',
                       manifest_symlink=False, expected_error=None, locale_files=None, source_doc="docs/demo.md",
                       source_assets=None, catalog_assets=None, setup_assets=None, check_assets=None, version='v0.3.0'):

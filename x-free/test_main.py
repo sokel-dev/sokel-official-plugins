@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import runpy
 import threading
 import unittest
 from types import SimpleNamespace
@@ -288,6 +289,11 @@ class HttpTest(unittest.TestCase):
 
 
 class PluginTest(unittest.TestCase):
+    def test_registration_uses_the_release_image_version(self):
+        with patch.dict("os.environ", {"SOKEL_VERSION": "v9.8.7"}):
+            plugin = runpy.run_path(main.__file__)["p"]
+        self.assertEqual(plugin.register_payload("fixture", "fixture", "")["version"], "v9.8.7")
+
     def test_post_metadata_mapping(self):
         value = main.normalize_post({
             "id": "123", "text": "Hello", "author_id": "9", "author": "reader",

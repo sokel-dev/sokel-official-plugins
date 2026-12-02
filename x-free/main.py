@@ -11,6 +11,7 @@ from collections import OrderedDict
 from contextlib import contextmanager
 import hashlib
 import json
+import os
 import re
 import threading
 import time
@@ -55,7 +56,7 @@ LIST_FEATURES = {
     "responsive_web_nested_quote_preview_enabled": True,
     "responsive_web_enhance_cards_enabled": False,
 }
-p = new_plugin()
+p = new_plugin(version=os.environ.get("SOKEL_VERSION", ""))
 
 
 class XRequestError(RuntimeError):

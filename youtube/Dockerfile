@@ -15,5 +15,6 @@ RUN deno eval 'if (1 + 1 !== 2) throw new Error("runtime unavailable")' \
 COPY manifest.yml main.py sokel_gen.py ./
 COPY docs ./docs
 
-ENV PYTHONUNBUFFERED=1
+ARG VERSION=
+ENV PYTHONUNBUFFERED=1 SOKEL_VERSION=${VERSION}
 CMD ["python", "main.py"]

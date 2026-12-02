@@ -60,7 +60,7 @@ from sokel_gen import (
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 
-p = new_plugin()
+p = new_plugin(version=os.environ.get("SOKEL_VERSION", ""))
 
 MB = 1024 * 1024
 

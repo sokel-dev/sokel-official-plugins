@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import re
+import runpy
 import unittest
 from unittest.mock import patch
 
@@ -17,6 +18,12 @@ class Files:
 
 
 class PluginTest(unittest.IsolatedAsyncioTestCase):
+    def test_registration_uses_the_release_image_version(self):
+        for version, expected in (("v9.8.7", "v9.8.7"), ("", CONTRACT["version"])):
+            with self.subTest(version=version), patch.dict("os.environ", {"SOKEL_VERSION": version}):
+                plugin = runpy.run_path(main.__file__)["p"]
+                self.assertEqual(plugin.register_payload("fixture", "fixture", "")["version"], expected)
+
     def test_usage_document_has_english_translation(self):
         root = Path(__file__).parent
         source = (root / "docs/youtube.md").read_text()
