@@ -29,8 +29,10 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/sokel-dev/sokel-official-plugins/kbstore-pgvector/schema"
 	"github.com/sokel-dev/sokel-plugin-sdk/sokel"
@@ -85,7 +87,10 @@ func env(k, d string) string {
 //
 // The connection pool is cached by DSN: creating a new pool per operation would mean dozens of
 // handshakes for a single ingestion run of dozens of batches.
-var pools = map[string]*pgxpool.Pool{}
+var (
+	poolMu sync.Mutex
+	pools  = map[string]*pgxpool.Pool{}
+)
 
 type store struct {
 	pool *pgxpool.Pool
@@ -105,6 +110,9 @@ func storeOf(ctx sokel.Ctx) (*store, error) {
 }
 
 func openStore(dsn, ns string) (*store, error) {
+	poolMu.Lock()
+	defer poolMu.Unlock()
+
 	if p, ok := pools[dsn]; ok {
 		return &store{pool: p, ns: ns}, nil
 	}
@@ -322,7 +330,11 @@ func opVectorQuery(ctx sokel.Ctx, in *VectorQueryIn) (*VectorQueryOut, error) {
 	q := fmt.Sprintf(`SELECT %s, 1 - (embedding <=> $%d) AS score
 		FROM %s WHERE embedding IS NOT NULL %s
 		ORDER BY embedding <=> $%d LIMIT %d`, chunkCols, vecArg, st.table(in.KbID), where, vecArg, k)
-	return &VectorQueryOut{Hits: scanHits(context.Background(), st, q, args)}, nil
+	hits, err := scanHits(ctx, st.pool.Query, q, args)
+	if err != nil {
+		return nil, err
+	}
+	return &VectorQueryOut{Hits: hits}, nil
 }
 
 func opKeywordQuery(ctx sokel.Ctx, in *KeywordQueryIn) (*KeywordQueryOut, error) {
@@ -359,7 +371,11 @@ func opKeywordQuery(ctx sokel.Ctx, in *KeywordQueryIn) (*KeywordQueryOut, error)
 		WHERE (content %% $%d OR title %% $%d OR summary %% $%d) %s
 		ORDER BY score DESC LIMIT %d`,
 		chunkCols, qArg, qArg, qArg, st.table(in.KbID), qArg, qArg, qArg, where, k)
-	return &KeywordQueryOut{Hits: scanHits(context.Background(), st, q, args)}, nil
+	hits, err := scanHits(ctx, st.pool.Query, q, args)
+	if err != nil {
+		return nil, err
+	}
+	return &KeywordQueryOut{Hits: hits}, nil
 }
 
 func opBrowse(ctx sokel.Ctx, in *ChunksBrowseIn) (*ChunksBrowseOut, error) {
@@ -375,7 +391,10 @@ func opBrowse(ctx sokel.Ctx, in *ChunksBrowseIn) (*ChunksBrowseOut, error) {
 	q := fmt.Sprintf(`SELECT %s, 0::float8 AS score FROM %s WHERE TRUE %s
 		ORDER BY doc_id, parent_no, child_no LIMIT %d OFFSET %d`,
 		chunkCols, st.table(in.KbID), where, k, in.Offset)
-	hits := scanHits(context.Background(), st, q, args)
+	hits, err := scanHits(ctx, st.pool.Query, q, args)
+	if err != nil {
+		return nil, err
+	}
 	chunks := make([]schema.Chunk, 0, len(hits))
 	for _, h := range hits {
 		chunks = append(chunks, h.Chunk)
@@ -392,7 +411,10 @@ func opMget(ctx sokel.Ctx, in *MgetIn) (*MgetOut, error) {
 		return &MgetOut{Chunks: []schema.Chunk{}}, nil
 	}
 	q := fmt.Sprintf(`SELECT %s, 0::float8 AS score FROM %s WHERE id = ANY($1)`, chunkCols, st.table(in.KbID))
-	hits := scanHits(context.Background(), st, q, []any{in.IDs})
+	hits, err := scanHits(ctx, st.pool.Query, q, []any{in.IDs})
+	if err != nil {
+		return nil, err
+	}
 	// Order is restored to match the requested ids: the platform fetches by a list of parent-chunk
 	// ids and takes the returned order at face value (ES's _mget guarantees request-order results,
 	// SQL's = ANY makes no such guarantee — this kind of "the other side just happens to guarantee
@@ -514,11 +536,10 @@ func quoteLit(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 }
 
-func scanHits(c context.Context, st *store, q string, args []any) []schema.Hit {
-	rows, err := st.pool.Query(c, q, args...)
+func scanHits(ctx context.Context, query func(context.Context, string, ...any) (pgx.Rows, error), sql string, args []any) ([]schema.Hit, error) {
+	rows, err := query(ctx, sql, args...)
 	if err != nil {
-		log.Printf("查询失败: %v\nSQL: %s", err, q)
-		return []schema.Hit{}
+		return nil, fmt.Errorf("query knowledge base: %w", err)
 	}
 	defer rows.Close()
 	out := []schema.Hit{}
@@ -529,8 +550,7 @@ func scanHits(c context.Context, st *store, q string, args []any) []schema.Hit {
 		if err := rows.Scan(&ch.ID, &ch.DocID, &ch.Content, &ch.Title, &ch.Summary, &ch.Datetime,
 			&ch.Role, &ch.ParentID, &ch.ParentNo, &ch.ChildNo, &ch.PageNo, &ch.ContentHTML, &ch.Boundary,
 			&fields, &images, &assets, &blocks, &score); err != nil {
-			log.Printf("扫描失败: %v", err)
-			continue
+			return nil, fmt.Errorf("scan knowledge base result: %w", err)
 		}
 		_ = json.Unmarshal(fields, &ch.Fields)
 		_ = json.Unmarshal(images, &ch.Images)
@@ -538,7 +558,10 @@ func scanHits(c context.Context, st *store, q string, args []any) []schema.Hit {
 		_ = json.Unmarshal(blocks, &ch.SourceBlocks)
 		out = append(out, schema.Hit{ID: ch.ID, Score: score, Chunk: ch})
 	}
-	return out
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read knowledge base results: %w", err)
+	}
+	return out, nil
 }
 
 // vecLiteral: pgvector takes input as '[1,2,3]' text, not an array parameter.
