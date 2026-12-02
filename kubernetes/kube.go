@@ -16,12 +16,14 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
+	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
 	"github.com/sokel-dev/sokel-plugin-sdk/plugin"
 	"github.com/sokel-dev/sokel-plugin-sdk/sokel"
@@ -38,10 +40,40 @@ type kubeClient struct {
 	hc   *http.Client
 }
 
+const localAuthEnv = "SOKEL_KUBERNETES_ALLOW_LOCAL_AUTH"
+
 var (
-	kcMu    sync.Mutex
-	kcCache = map[string]*kubeClient{}
+	allowLocalAuth = os.Getenv(localAuthEnv) == "true"
+	kcMu           sync.Mutex
+	kcCache        = map[string]*kubeClient{}
 )
+
+// Parse and check the active context before client-go loads files or credential helpers.
+func loadKubeconfig(data []byte, allowLocalAuth bool) (*clientcmdapi.Config, error) {
+	config, err := clientcmd.Load(data)
+	if err != nil {
+		return nil, fmt.Errorf("kubeconfig 解析失败: %w（要粘整份 YAML，不是只粘 server 地址）", err)
+	}
+	if allowLocalAuth {
+		return config, nil
+	}
+	active := config.Contexts[config.CurrentContext]
+	if active == nil {
+		return config, nil
+	}
+	if auth := config.AuthInfos[active.AuthInfo]; auth != nil {
+		if auth.Exec != nil || auth.AuthProvider != nil {
+			return nil, fmt.Errorf("kubeconfig credential helpers are disabled; use inline credentials or ask the plugin operator to enable %s", localAuthEnv)
+		}
+		if auth.TokenFile != "" || auth.ClientCertificate != "" || auth.ClientKey != "" {
+			return nil, fmt.Errorf("kubeconfig local credential files are disabled; use inline credentials or ask the plugin operator to enable %s", localAuthEnv)
+		}
+	}
+	if cluster := config.Clusters[active.Cluster]; cluster != nil && cluster.CertificateAuthority != "" {
+		return nil, fmt.Errorf("kubeconfig local CA files are disabled; use inline certificate authority data or ask the plugin operator to enable %s", localAuthEnv)
+	}
+	return config, nil
+}
 
 // clientOf parses the kubeconfig and builds an http.Client. Cached by kubeconfig hash -- both
 // the TLS handshake and exec credential plugins are expensive, so consecutive nodes on the same
@@ -58,7 +90,11 @@ func clientOf(cred Cred) (*kubeClient, error) {
 	if c, ok := kcCache[key]; ok {
 		return c, nil
 	}
-	cfg, err := clientcmd.RESTConfigFromKubeConfig([]byte(kc))
+	config, err := loadKubeconfig([]byte(kc), allowLocalAuth)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := clientcmd.NewNonInteractiveClientConfig(*config, "", &clientcmd.ConfigOverrides{}, nil).ClientConfig()
 	if err != nil {
 		return nil, fmt.Errorf("kubeconfig 解析失败: %w（要粘整份 YAML，不是只粘 server 地址）", err)
 	}

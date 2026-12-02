@@ -110,5 +110,15 @@ which require different remedies.
 
 ## 4. Security
 
-A kubeconfig grants access to the cluster. It is used only inside the plugin, not in node inputs, outputs, or logs.
-The only write operations are restart and scaling. Deletion operations are deliberately not provided; do not grant those permissions to this kubeconfig either.
+Use only complete kubeconfig files supplied by a trusted administrator. By default, use embedded tokens
+and certificates. The plugin rejects credential helpers and local file references in the active context.
+For an existing config that refers to files, embed the token, client certificate, private key and CA data
+it uses, then remove the file references. If the config uses a credential helper, ask the cluster
+administrator for a credential with embedded authentication data.
+
+On a dedicated deployment where every Kubernetes credential editor is a trusted administrator, an
+operator can set `SOKEL_KUBERNETES_ALLOW_LOCAL_AUTH=true` on the plugin process and restart it to enable
+local authentication. An `exec` helper runs with the plugin process's permissions, and file references
+use those same permissions. Allowing someone to supply those kubeconfigs requires the same trust as
+allowing them to run code as the plugin process. Grant the cluster identity the least RBAC privileges
+needed for its operations.

@@ -5,6 +5,22 @@ deployments, rolling restart, scale replicas, events (Warning first), nodes (wit
 count), health_check (/version). The user-facing guide is
 [docs/kubernetes.md](docs/kubernetes.md).
 
+## Kubeconfig trust
+
+Use only kubeconfig files supplied by a trusted administrator. By default the plugin
+accepts credentials embedded in the YAML and rejects credential providers and local file
+references in the active context. Existing credentials that refer to files should embed
+the token, client certificate, private key and CA data they use, then remove the file
+references. For helper-based authentication, have the cluster administrator supply a
+least-privilege credential with embedded authentication data.
+
+For a dedicated deployment where every Kubernetes credential editor is a trusted
+administrator, an operator can set `SOKEL_KUBERNETES_ALLOW_LOCAL_AUTH=true` on the plugin
+process and restart it to retain local authentication. `exec` helpers run with the plugin
+process's permissions, and local file references can access files the process can read.
+Allowing someone to supply these kubeconfigs requires the same trust as allowing that
+person to run code as the plugin process.
+
 ## Architecture decisions
 
 - **Not tied to any cloud**: the credential is just a kubeconfig. ACK's can be one-click

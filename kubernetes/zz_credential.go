@@ -27,7 +27,7 @@ func credentialContract() []contract.Field {
 			Label:    "kubeconfig",
 			Type:     contract.ParamType("secret"),
 			Required: true,
-			Desc:     "整份 YAML 粘进来（ACK 用 aliyun 插件的「导出 kubeconfig」一键取；自建集群 ~/.kube/config）。它就是进集群的钥匙，只在插件内部使用",
+			Desc:     "Use a complete kubeconfig from a trusted administrator. Use inline tokens or certificates by default. Only a plugin operator can enable credential helpers and local file references, which use the plugin process's permissions.",
 		},
 		{
 			Name:  "namespace",

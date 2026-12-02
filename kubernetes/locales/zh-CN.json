@@ -1,0 +1,3 @@
+{
+  "Use a complete kubeconfig from a trusted administrator. Use inline tokens or certificates by default. Only a plugin operator can enable credential helpers and local file references, which use the plugin process's permissions.": "只使用可信管理员提供的完整 kubeconfig。默认使用内嵌令牌或证书。仅插件部署者可启用凭证助手和本地文件引用，启用后使用插件进程的权限。"
+}
