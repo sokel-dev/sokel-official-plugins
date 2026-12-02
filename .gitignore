@@ -1,3 +1,7 @@
 .sokel-instance-id*
 *.log
 __pycache__/
+/kbstore-es/kbstore-es
+/synology/synology
+/telegram-bot/telegram-bot
+/wechat-claw/wechat-claw

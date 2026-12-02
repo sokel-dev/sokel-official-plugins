@@ -5,3 +5,7 @@ wecom/data/
 wecom/wecom
 wecom/*.test
 wecom/web/*.test.cjs
+kbstore-es/kbstore-es
+synology/synology
+telegram-bot/telegram-bot
+wechat-claw/wechat-claw
