@@ -1,0 +1,3 @@
+{
+  "operations.keyword_query.inputs.recency": "The PostgreSQL trigram keyword query has no recency weighting and advertises that limitation."
+}

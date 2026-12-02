@@ -18,8 +18,9 @@ desc, doc, icon) with the new version, and its deployment section with the conta
 released image, pinned by digest. An entry that declares capabilities (`implements`) keeps its shape — which
 operations sit under which capability, and which inputs each lists (a capability tier may leave out optional inputs
 it does not support) — but the definitions of the inputs and outputs it lists are refreshed from the export, so a
-field added inside an existing input (a new filter bound, say) reaches the catalog. Inputs the export has and the
-entry does not list are reported, not added: whether a tier takes them is the platform catalog tools' call.
+field added inside an existing input (a new filter bound, say) reaches the catalog. Inputs omitted by an individual
+tier are reported. Source fields absent from the entire catalog entry require a catalog update or a documented
+exclusion in the plugin's catalog-omissions.json.
 
 Prints one JSON line: {"previous": ..., "version": ..., "contract_refreshed": bool, "contract_changed": bool,
 "unlisted_inputs": [...]}.
@@ -97,6 +98,51 @@ def refresh_listed(entry, export):
     return unlisted
 
 
+def declared_contract_paths(manifest):
+    """Collect field paths across all tiers so narrower capability declarations can coexist."""
+    paths = set()
+
+    def add_fields(prefix, fields):
+        for field in fields or []:
+            path = f"{prefix}.{field['name']}"
+            paths.add(path)
+            add_fields(path, field.get("fields"))
+
+    for section, field_groups in (("operations", ("inputs", "outputs")), ("events", ("fields",))):
+        for group in [manifest, *(manifest.get("implements") or [])]:
+            for member in group.get(section) or []:
+                prefix = f"{section}.{member['id']}"
+                paths.add(prefix)
+                for fields in field_groups:
+                    add_fields(f"{prefix}.{fields}", member.get(fields))
+    add_fields("credential.fields", (manifest.get("credential") or {}).get("fields"))
+    add_fields("events_common", manifest.get("events_common"))
+    if manifest.get("oauth"):
+        paths.add("oauth")
+    return paths
+
+
+def require_reviewed_omissions(entry, export, source):
+    missing = declared_contract_paths(export) - declared_contract_paths(entry)
+    if not missing:
+        return
+    omission_file = source / "catalog-omissions.json"
+    if omission_file.exists() or omission_file.is_symlink():
+        if not omission_file.resolve().is_relative_to(source) or not omission_file.is_file():
+            sys.exit("catalog-omissions.json must be a file inside the plugin directory")
+        reviewed = load_string_map(omission_file, "catalog omission file")
+        if any(not reason.strip() for reason in reviewed.values()):
+            sys.exit("catalog-omissions.json must explain every exclusion")
+        missing = {path for path in missing
+                   if not any(path == reviewed_path or path.startswith(reviewed_path + ".")
+                              for reviewed_path in reviewed)}
+    if missing:
+        fields = "\n".join(f"  - {path}" for path in sorted(missing))
+        sys.exit("Source contract declarations missing from the curated catalog entry:\n"
+                 f"{fields}\n"
+                 "Update the catalog entry, or record each intentional exclusion with a reason in catalog-omissions.json.")
+
+
 def dump(obj):
     return yaml.safe_dump(obj, sort_keys=False, allow_unicode=True, width=1000, default_flow_style=False)
 
@@ -115,8 +161,8 @@ def display_strings(value):
     return keys
 
 
-def load_locale(path):
-    """Locale files are flat source-string to translated-string maps, with no duplicate keys."""
+def load_string_map(path, label):
+    """Read a flat string map, rejecting duplicate keys."""
     def unique_pairs(pairs):
         result = {}
         for key, value in pairs:
@@ -130,20 +176,20 @@ def load_locale(path):
         if not isinstance(value, dict) or any(
                 not isinstance(key, str) or not key.strip() or not isinstance(item, str)
                 for key, item in value.items()):
-            raise ValueError("expected a flat map of nonempty source strings to translation strings")
+            raise ValueError("expected a flat map of nonempty keys to strings")
     except (OSError, UnicodeError, ValueError) as error:
-        sys.exit(f"invalid locale {path.name}: {error}")
+        sys.exit(f"invalid {label} {path.name}: {error}")
     return value
 
 
 def local_locales(source, required=False):
-    """Validate all source locale assets before creating or changing catalog files."""
+    """Read and validate locale assets before changing catalog files."""
     locales = {}
     for candidate in sorted((source / "locales").glob("*.json")):
         resolved = candidate.resolve()
         if not resolved.is_relative_to(source) or not resolved.is_file():
             sys.exit(f"invalid locale {candidate.name}: must be a file inside the plugin directory")
-        locales[candidate.name] = load_locale(resolved)
+        locales[candidate.name] = load_string_map(resolved, "locale")
     if required and not ({"en.json", "zh-CN.json"} & locales.keys()):
         sys.exit("a first release requires locales/en.json or locales/zh-CN.json")
     return locales
@@ -229,7 +275,8 @@ def main():
     if export.get("plugin", {}).get("name") != a.plugin:
         sys.exit(f"export is for {export.get('plugin', {}).get('name')!r}, not {a.plugin}")
     first_release = not Path(path).exists()
-    source_locales = local_locales(Path(a.plugin).resolve(), required=first_release)
+    source_root = Path(a.plugin).resolve()
+    source_locales = local_locales(source_root, required=first_release)
     if first_release:
         # The first release supplies the contract and local documentation; the built image supplies its digest.
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", a.plugin):
@@ -302,6 +349,7 @@ def main():
         unlisted = []
     else:
         unlisted = refresh_listed(entry, export)
+        require_reviewed_omissions(entry, export, source_root)
         entry["plugin"] = plugin
         entry["deployment"] = deployment
         head = "".join(l for l in entry_text.splitlines(True) if l.startswith("#"))  # leading comment header
@@ -318,27 +366,30 @@ def main():
     else:
         # New translations, including usage markdown, ship with every release.
         # Keep catalog-only translations for catalog-owned descriptions and notes.
-        source_root = Path(a.plugin).resolve()
         source_doc = (source_root / export.get("plugin", {}).get("doc", "docs/" + a.plugin + ".md")).resolve()
-        if local_doc and source_doc.is_relative_to(source_root) and source_doc.is_file():
+        replace_doc = local_doc and source_doc.is_relative_to(source_root) and source_doc.is_file()
+        current_strings = display_strings(yaml.safe_load(text))
+        current_doc = source_doc if replace_doc else target_doc
+        if local_doc and current_doc.is_file():
+            current_strings.add(current_doc.read_text(encoding="utf-8"))
+        retired = old_strings - current_strings
+        existing_locales = local_locales(target_root)
+        if replace_doc:
             target_doc.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source_doc, target_doc)
-        current_strings = display_strings(yaml.safe_load(text))
-        if local_doc and target_doc.is_file():
-            current_strings.add(target_doc.read_text(encoding="utf-8"))
-        retired = old_strings - current_strings
-        target = Path(path).parent / "locales"
-        for filename, translations in source_locales.items():
-            target.mkdir(parents=True, exist_ok=True)
-            dest = target / filename
-            merged = load_locale(dest) if dest.exists() else {}
+        target = target_root / "locales"
+        for filename in sorted(source_locales.keys() | existing_locales.keys()):
+            old_translation = existing_locales.get(filename)
+            merged = dict(old_translation or {})
             # Catalog-owned metadata may differ from source labels/descriptions.
             # Only import translations actually referenced by the resulting entry.
-            merged.update({key: value for key, value in translations.items()
+            merged.update({key: value for key, value in source_locales.get(filename, {}).items()
                            if key in current_strings})
             for key in retired:
                 merged.pop(key, None)
-            dest.write_text(json.dumps(merged, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            if merged != old_translation:
+                target.mkdir(parents=True, exist_ok=True)
+                (target / filename).write_text(json.dumps(merged, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     for origin, destination in icon_assets:
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(origin, destination)

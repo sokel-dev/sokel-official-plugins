@@ -196,6 +196,11 @@ and its locale assets, using the image digest returned by the build. If a schema
 metadata, the matching local `manifest.yml` or `sokel.yaml` supplies it; exported fields take precedence. New plugins use English source text
 and `locales/zh-CN.json` for Chinese translations; legacy Chinese-source plugins may still ship `locales/en.json`. The catalog still requires maintainer review.
 
+For catalog entries with `implements`, releases preserve the fields selected for each capability. When a declaration
+from the plugin export is absent from the entire entry, update the catalog or record the intentional exclusion in
+the plugin's `catalog-omissions.json`. Use the reported field path as the key and explain the exclusion in its value.
+An excluded path also covers its subfields.
+
 Push **at most three tags at a time**: GitHub starts no workflow for any of the tags in a push that carries more than
 three, so `git push --tags` after tagging many plugins releases nothing. Push them in groups of three instead.
 

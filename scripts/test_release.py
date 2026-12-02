@@ -501,6 +501,55 @@ class ReleaseTest(unittest.TestCase):
             translations = json.loads((target / 'locales/en.json').read_text())
             self.assertEqual(translations, {'Catalog label': 'Preserved label', '# New usage\n': '# English usage\n', 'New health': 'New check'})
 
+    def test_release_retires_catalog_translations_without_a_source_locale(self):
+        old_doc = '# Old usage\n'
+        old = {'plugin': {'name': 'demo', 'version': 'v0.2.1', 'doc': 'README.md', 'label': 'Catalog label'}}
+        export = yaml.safe_dump({'plugin': {'name': 'demo', 'doc': 'docs/demo.md'}})
+        assets = {
+            'README.md': old_doc.encode(),
+            'locales/en.json': json.dumps({old_doc: 'Old translation', 'Catalog label': 'Preserved'}).encode(),
+        }
+
+        def check_assets(source, catalog):
+            self.assertEqual((catalog / 'README.md').read_text(), '# Demo usage\n')
+            self.assertEqual(json.loads((catalog / 'locales/en.json').read_text()), {'Catalog label': 'Preserved'})
+
+        self.release_entry(export, old, locale_files={}, catalog_assets=assets, check_assets=check_assets)
+
+    def test_curated_release_requires_explicit_review_for_missing_fields(self):
+        api = {'id': 'search', 'inputs': [{'name': 'query', 'type': 'string'}]}
+        base = {'plugin': {'name': 'demo', 'version': 'v0.2.1'},
+                'implements': [{'capability': 'search', 'operations': [api]}]}
+        for contract, missing in (
+            ({'operations': [api], 'credential': {'fields': [{'name': 'journal', 'type': 'text'}]}},
+             'credential.fields.journal'),
+            ({'operations': [{**api, 'inputs': [*api['inputs'], {'name': 'projection', 'type': 'string'}]}]},
+             'operations.search.inputs.projection'),
+            ({'operations': [{**api, 'outputs': [{'name': 'matches', 'type': 'array'}]}]},
+             'operations.search.outputs.matches'),
+        ):
+            with self.subTest(missing=missing):
+                self.release_entry(yaml.safe_dump({'plugin': {'name': 'demo'}, **contract}), base,
+                                   expected_error=missing)
+
+    def test_curated_release_preserves_tier_shapes_and_explicit_omissions(self):
+        query = {'name': 'query', 'type': 'string'}
+        advanced = {'name': 'advanced', 'type': 'boolean'}
+        default = {'id': 'search', 'inputs': [query]}
+        tier = {'id': 'search', 'inputs': [query, advanced]}
+        old = {'plugin': {'name': 'demo', 'version': 'v0.2.1'},
+               'implements': [{'capability': 'basic', 'operations': [default]},
+                              {'capability': 'complete', 'operations': [tier]}]}
+        export = yaml.safe_dump({
+            'plugin': {'name': 'demo'},
+            'operations': [{'id': 'search', 'inputs': [query, advanced, {
+                'name': 'unsupported', 'type': 'object', 'fields': [{'name': 'nested', 'type': 'string'}],
+            }]}],
+        })
+        omissions = json.dumps({'operations.search.inputs.unsupported': 'Unavailable on hosted tiers'}).encode()
+        entry, _, _ = self.release_entry(export, old, source_assets={'catalog-omissions.json': omissions})
+        self.assertEqual(entry['implements'], old['implements'])
+
     def test_images_discover_python_plugin(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/images.yml').read_text())
         command = next(s['run'] for s in workflow['jobs']['list']['steps'] if s.get('id') == 'l')
