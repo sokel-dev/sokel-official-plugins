@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -94,73 +95,134 @@ func esOf(ctx sokel.Ctx) (*es, error) {
 func (e *es) do(ctx context.Context, method, path string, body any) (map[string]any, error) {
 	var rd io.Reader
 	if body != nil {
-		b, _ := json.Marshal(body)
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, fmt.Errorf("encode Elasticsearch request: %w", err)
+		}
 		rd = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, e.base+path, rd)
+	return e.request(ctx, method, path, "application/json", rd)
+}
+
+type esHTTPError struct {
+	status int
+	kind   string
+	detail string
+}
+
+func (e *esHTTPError) Error() string { return e.detail }
+
+func hasESStatus(err error, status int, kind string) bool {
+	var response *esHTTPError
+	return errors.As(err, &response) && response.status == status && (kind == "" || response.kind == kind)
+}
+
+func (e *es) request(ctx context.Context, method, path, contentType string, body io.Reader) (map[string]any, error) {
+	req, err := http.NewRequestWithContext(ctx, method, e.base+path, body)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", contentType)
 	if e.key != "" {
 		req.Header.Set("Authorization", "ApiKey "+e.key)
 	}
 	resp, err := e.hc.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("ES 不可达: %w", err)
+		return nil, fmt.Errorf("contact Elasticsearch: %w", err)
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	const maxResponse = 64 << 20
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
+	if err != nil {
+		return nil, fmt.Errorf("read Elasticsearch %s %s response: %w", method, path, err)
+	}
+	if len(raw) > maxResponse {
+		return nil, fmt.Errorf("Elasticsearch %s %s response exceeds 64 MiB", method, path)
+	}
 	var out map[string]any
-	_ = json.Unmarshal(raw, &out)
-	if resp.StatusCode >= 400 {
-		return out, fmt.Errorf("ES %s %s: HTTP %d %.300s", method, path, resp.StatusCode, raw)
+	decodeErr := json.Unmarshal(raw, &out)
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		failure, _ := out["error"].(map[string]any)
+		kind, _ := failure["type"].(string)
+		return nil, &esHTTPError{
+			status: resp.StatusCode, kind: kind,
+			detail: fmt.Sprintf("Elasticsearch %s %s: HTTP %d %.300s", method, path, resp.StatusCode, raw),
+		}
+	}
+	if decodeErr != nil {
+		return nil, fmt.Errorf("decode Elasticsearch %s %s response: %w", method, path, decodeErr)
+	}
+	if out == nil {
+		return nil, fmt.Errorf("Elasticsearch %s %s response must be a JSON object", method, path)
 	}
 	return out, nil
 }
 
-// read is do for queries of a knowledge base's index: an index that does not exist (never written, or dropped) holds
-// nothing, so its search / mget answer empty instead of an index_not_found_exception — the platform checks a store
-// this way before moving a knowledge base in.
+// A missing knowledge-base index is an empty store. Other failures must reach the caller.
 func (e *es) read(ctx context.Context, method, path string, body any) (map[string]any, error) {
 	out, err := e.do(ctx, method, path, body)
-	if err != nil && strings.Contains(err.Error(), "index_not_found_exception") {
+	if hasESStatus(err, http.StatusNotFound, "index_not_found_exception") {
 		return map[string]any{}, nil
 	}
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	endpoint, _, _ := strings.Cut(path, "?")
+	if strings.HasSuffix(endpoint, "/_search") {
+		hits, _ := out["hits"].(map[string]any)
+		if _, ok := hits["hits"].([]any); !ok {
+			return nil, errors.New("Elasticsearch search response has no hits array")
+		}
+		shards, _ := out["_shards"].(map[string]any)
+		if out["timed_out"] == true || out["terminated_early"] == true || asFloat(shards["failed"]) > 0 {
+			return nil, errors.New("Elasticsearch returned incomplete search results")
+		}
+	} else if strings.HasSuffix(endpoint, "/_mget") {
+		if _, ok := out["docs"].([]any); !ok {
+			return nil, errors.New("Elasticsearch multi-get response has no docs array")
+		}
+	}
+	return out, nil
 }
 
 func (e *es) bulk(ctx context.Context, lines []any) (map[string]any, error) {
 	var buf bytes.Buffer
 	for _, l := range lines {
-		b, _ := json.Marshal(l)
+		b, err := json.Marshal(l)
+		if err != nil {
+			return nil, fmt.Errorf("encode Elasticsearch bulk request: %w", err)
+		}
 		buf.Write(b)
 		buf.WriteByte('\n')
 	}
-	req, _ := http.NewRequestWithContext(ctx, "POST", e.base+"/_bulk?refresh=wait_for", &buf)
-	req.Header.Set("Content-Type", "application/x-ndjson")
-	if e.key != "" {
-		req.Header.Set("Authorization", "ApiKey "+e.key)
-	}
-	resp, err := e.hc.Do(req)
+	out, err := e.request(ctx, http.MethodPost, "/_bulk?refresh=wait_for", "application/x-ndjson", &buf)
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
-	var out map[string]any
-	_ = json.Unmarshal(raw, &out)
-	if resp.StatusCode >= 400 || out["errors"] == true {
-		return out, fmt.Errorf("bulk 失败: %s", firstBulkError(out, raw))
+	failed, ok := out["errors"].(bool)
+	if !ok {
+		return nil, errors.New("Elasticsearch bulk response has no errors flag")
+	}
+	items, ok := out["items"].([]any)
+	if failed {
+		return nil, fmt.Errorf("Elasticsearch bulk failed: %s", firstBulkError(items))
+	}
+	if !ok || len(items) != len(lines)/2 {
+		return nil, fmt.Errorf("Elasticsearch bulk returned %d receipts for %d chunks", len(items), len(lines)/2)
+	}
+	for i, item := range items {
+		result, _ := item.(map[string]any)
+		index, _ := result["index"].(map[string]any)
+		status := asFloat(index["status"])
+		if index["error"] != nil || status < 200 || status >= 300 {
+			return nil, fmt.Errorf("Elasticsearch bulk receipt %d did not acknowledge its chunk", i+1)
+		}
 	}
 	return out, nil
 }
 
-// firstBulkError extracts the id+reason of the first failed item from a bulk response (the whole
-// response can run to hundreds of thousands of characters, and truncating it blindly would hide
-// even the reason for the failure).
-func firstBulkError(out map[string]any, raw []byte) string {
-	items, _ := out["items"].([]any)
+// firstBulkError extracts the identifier and reason for the first item that failed.
+func firstBulkError(items []any) string {
 	for _, it := range items {
 		m, _ := it.(map[string]any)
 		for _, op := range m {
@@ -172,7 +234,25 @@ func firstBulkError(out map[string]any, raw []byte) string {
 			return fmt.Sprintf("%v: %.400s", om["_id"], eb)
 		}
 	}
-	return fmt.Sprintf("%.300s", raw)
+	return "no item error details in response"
+}
+
+func (e *es) deleteDoc(ctx context.Context, kbID, docID, refresh string) error {
+	out, err := e.do(ctx, http.MethodPost, "/"+e.alias(kbID)+"/_delete_by_query?conflicts=proceed&refresh="+refresh,
+		map[string]any{"query": map[string]any{"term": map[string]any{"doc_id": docID}}})
+	if err != nil {
+		return err
+	}
+	timedOut, hasTimeout := out["timed_out"].(bool)
+	conflicts, hasConflicts := out["version_conflicts"].(float64)
+	failures, hasFailures := out["failures"].([]any)
+	if !hasTimeout || !hasConflicts || !hasFailures {
+		return errors.New("Elasticsearch deletion response has no complete receipt")
+	}
+	if timedOut || conflicts > 0 || len(failures) > 0 {
+		return fmt.Errorf("Elasticsearch deletion incomplete (timed out %t, conflicts %.0f, failures %d)", timedOut, conflicts, len(failures))
+	}
+	return nil
 }
 
 func (e *es) phys(kb string) string  { return e.ns + ".kb." + kb + ".v1" }
@@ -272,9 +352,6 @@ func opKBCreate(ctx sokel.Ctx, in *KbCreateIn) (*KbCreateOut, error) {
 		return nil, err
 	}
 	idx := e.phys(in.KbID)
-	if out, _ := e.do(ctx, "HEAD", "/"+idx, nil); out != nil {
-	}
-	// HEAD has no body: use exists to check instead
 	if _, err := e.do(ctx, "GET", "/"+idx, nil); err == nil {
 		return &KbCreateOut{OK: true}, nil
 	}
@@ -350,7 +427,7 @@ func opKBDrop(ctx sokel.Ctx, in *KbDropIn) (*KbDropOut, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := e.do(ctx, "DELETE", "/"+e.phys(in.KbID), nil); err != nil && !strings.Contains(err.Error(), "404") {
+	if _, err := e.do(ctx, "DELETE", "/"+e.phys(in.KbID), nil); err != nil && !hasESStatus(err, http.StatusNotFound, "") {
 		return nil, err
 	}
 	return &KbDropOut{OK: true}, nil
@@ -365,8 +442,9 @@ func opUpsert(ctx sokel.Ctx, in *ChunksUpsertIn) (*ChunksUpsertOut, error) {
 	// Skipped when append — that's a later batch of the same document, and deleting would wipe out
 	// what the earlier batch just wrote.
 	if !in.Append {
-		_, _ = e.do(ctx, "POST", "/"+e.alias(in.KbID)+"/_delete_by_query?conflicts=proceed&refresh=false",
-			map[string]any{"query": map[string]any{"term": map[string]any{"doc_id": in.DocID}}})
+		if err := e.deleteDoc(ctx, in.KbID, in.DocID, "false"); err != nil {
+			return nil, err
+		}
 	}
 	var lines []any
 	for _, c := range in.Chunks {
@@ -388,8 +466,7 @@ func opDocDelete(ctx sokel.Ctx, in *DocDeleteIn) (*DocDeleteOut, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := e.do(ctx, "POST", "/"+e.alias(in.KbID)+"/_delete_by_query?conflicts=proceed&refresh=true",
-		map[string]any{"query": map[string]any{"term": map[string]any{"doc_id": in.DocID}}}); err != nil {
+	if err := e.deleteDoc(ctx, in.KbID, in.DocID, "true"); err != nil {
 		return nil, err
 	}
 	return &DocDeleteOut{OK: true}, nil
@@ -512,9 +589,17 @@ func opMget(ctx sokel.Ctx, in *MgetIn) (*MgetOut, error) {
 		return nil, err
 	}
 	var chunks []schema.Chunk
-	for _, d := range func() []any { a, _ := out["docs"].([]any); return a }() {
+	docs, _ := out["docs"].([]any)
+	if len(out) > 0 && len(docs) != len(in.IDs) {
+		return nil, fmt.Errorf("Elasticsearch multi-get returned %d results for %d chunks", len(docs), len(in.IDs))
+	}
+	for _, d := range docs {
 		dm, _ := d.(map[string]any)
-		if dm == nil || dm["found"] != true {
+		found, ok := dm["found"].(bool)
+		if !ok || dm["error"] != nil {
+			return nil, fmt.Errorf("Elasticsearch multi-get did not return a complete result for chunk %q", asStr(dm["_id"]))
+		}
+		if !found {
 			continue
 		}
 		chunks = append(chunks, chunkOf(withID(dm)))
