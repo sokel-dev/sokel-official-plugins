@@ -24,7 +24,6 @@ permissions:
 
 env:
   CATALOG_REPO: sokel-dev/sokel-registry
-  REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
 
 jobs:
   release:
@@ -97,7 +96,7 @@ jobs:
           repository: ${{ env.CATALOG_REPO }}
           path: catalog
           fetch-depth: 0
-          token: ${{ secrets.REGISTRY_TOKEN || github.token }}
+          persist-credentials: false
       - name: Rewrite the entry
         id: entry
         env:
@@ -147,11 +146,16 @@ jobs:
             echo
             echo "Opened by the Release workflow of ${{ github.repository }} for tag \`${{ github.ref_name }}\`."
           } > "$RUNNER_TEMP/body.md"
+      - name: Check whether catalog pull requests are enabled
+        id: catalog_access
+        env:
+          CAN_PUSH: ${{ secrets.REGISTRY_TOKEN != '' && 'true' || 'false' }}
+        run: echo "can_push=$CAN_PUSH" >> "$GITHUB_OUTPUT"
       - name: Pull request in the catalog
-        if: env.REGISTRY_TOKEN != ''
+        if: steps.catalog_access.outputs.can_push == 'true'
         working-directory: catalog
         env:
-          GH_TOKEN: ${{ env.REGISTRY_TOKEN }}
+          GH_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
         run: |
           branch="release/${{ steps.tag.outputs.plugin }}-${{ steps.tag.outputs.version }}"
           git config user.name "sokel-release[bot]"
@@ -159,14 +163,14 @@ jobs:
           git checkout -b "$branch"
           git add "plugins/sokel/${{ steps.tag.outputs.plugin }}"
           git commit -m "sokel/${{ steps.tag.outputs.plugin }} ${{ steps.tag.outputs.version }}"
-          git push --force origin "$branch"
+          git -c credential.helper= -c 'credential.https://github.com.helper=!gh auth git-credential' push --force origin "$branch"
           title="sokel/${{ steps.tag.outputs.plugin }} ${{ steps.tag.outputs.version }}"
           n=$(gh pr list --repo "$CATALOG_REPO" --head "$branch" --state open --json number --jq '.[0].number')
           if [ -n "$n" ]; then gh pr edit "$n" --repo "$CATALOG_REPO" --title "$title" --body-file "$RUNNER_TEMP/body.md"
           else gh pr create --repo "$CATALOG_REPO" --head "$branch" --base main --title "$title" --body-file "$RUNNER_TEMP/body.md"; fi
           gh pr view --repo "$CATALOG_REPO" "$branch" --json url --jq .url > "$RUNNER_TEMP/pr-url"
       - name: Entry as an artifact (no REGISTRY_TOKEN)
-        if: env.REGISTRY_TOKEN == ''
+        if: steps.catalog_access.outputs.can_push == 'false'
         uses: actions/upload-artifact@v4
         with:
           name: catalog-entry-${{ steps.tag.outputs.plugin }}-${{ steps.tag.outputs.version }}

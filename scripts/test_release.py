@@ -42,6 +42,29 @@ class ReleaseTest(unittest.TestCase):
         self.assertLess(steps.index(gate), steps.index(promote))
         self.assertEqual(promote['env']['DIGEST'], '${{ steps.build.outputs.digest }}')
 
+    def test_catalog_write_token_only_reaches_the_pull_request_step(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text())
+        release = workflow['jobs']['release']
+        steps = release['steps']
+        self.assertNotIn('REGISTRY_TOKEN', workflow.get('env', {}))
+        self.assertNotIn('REGISTRY_TOKEN', release.get('env', {}))
+        checkout = next(step for step in steps if step.get('name') == 'Catalog checkout')
+        self.assertFalse(checkout['with']['persist-credentials'])
+        self.assertNotIn('token', checkout['with'])
+        access = next(step for step in steps if step.get('id') == 'catalog_access')
+        push = next(step for step in steps if step.get('name') == 'Pull request in the catalog')
+        artifact = next(step for step in steps if step.get('uses') == 'actions/upload-artifact@v4')
+        self.assertEqual(push['env']['GH_TOKEN'], '${{ secrets.REGISTRY_TOKEN }}')
+        self.assertIn('gh auth git-credential', push['run'])
+        self.assertEqual(push['if'], "steps.catalog_access.outputs.can_push == 'true'")
+        self.assertEqual(artifact['if'], "steps.catalog_access.outputs.can_push == 'false'")
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / 'output'
+            for enabled in ('true', 'false'):
+                env = {**os.environ, 'GITHUB_OUTPUT': str(output), 'CAN_PUSH': enabled}
+                subprocess.run(['bash', '-e', '-c', access['run']], env=env, check=True)
+            self.assertEqual(output.read_text().splitlines(), ['can_push=true', 'can_push=false'])
+
     def release_entry(self, export, entry=None, source_manifest=None, manifest_name='manifest.yml',
                       manifest_symlink=False, expected_error=None, locale_files=None, source_doc="docs/demo.md",
                       source_assets=None, catalog_assets=None, setup_assets=None, check_assets=None, version='v0.3.0'):
