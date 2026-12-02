@@ -4,7 +4,7 @@
 #   docker build --build-arg PLUGIN=telegram-bot -t sokel-plugin-telegram-bot .
 #
 # The plugin SDK is open source (github.com/sokel-dev/sokel-plugin-sdk) and comes from the Go module proxy.
-FROM --platform=$BUILDPLATFORM golang:1.26.8 AS build
+FROM --platform=$BUILDPLATFORM golang:1.26.11 AS build
 ARG PLUGIN
 ARG TARGETOS
 ARG TARGETARCH
