@@ -6,7 +6,8 @@ require github.com/sokel-dev/sokel-plugin-sdk v0.7.8
 
 require (
 	github.com/gogo/protobuf v1.3.2 // indirect
-	github.com/gorilla/websocket v1.5.3 // indirect
+	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4 // indirect
+	golang.org/x/net v0.51.0 // indirect
 )
 
 require (
