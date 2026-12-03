@@ -285,6 +285,31 @@ func TestFSWatcherNewSubdir(t *testing.T) {
 	}
 }
 
+func TestFSWatcherReleasesPendingFilesOnExit(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "report.txt")
+	if err := os.WriteFile(path, []byte("report"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fw := newFSWatcher(watchCfg{root: root, settle: time.Hour}, fixtureWatchRoot(t, root),
+		func(string, string, os.FileInfo) {})
+	fw.schedule(path)
+	pending := fw.pending[path]
+	if pending == nil {
+		t.Fatal("could not schedule a file")
+	}
+	defer pending.timer.Stop()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := fw.run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(fw.pending) != 0 {
+		t.Fatalf("watcher retained %d pending files after shutdown", len(fw.pending))
+	}
+}
+
 // The event contract is generated from the schema declaration: three events, consistent
 // common fields, and typed trigger functions exist.
 //

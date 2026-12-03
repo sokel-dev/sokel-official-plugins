@@ -286,8 +286,18 @@ func (fw *fsWatcher) removed(path string) {
 	}
 }
 
+func (fw *fsWatcher) stopPending() {
+	fw.mu.Lock()
+	defer fw.mu.Unlock()
+	for _, pending := range fw.pending {
+		pending.timer.Stop()
+	}
+	clear(fw.pending)
+}
+
 // run: the main loop. Exits as soon as ctx is canceled (credential removed/changed).
 func (fw *fsWatcher) run(ctx context.Context) error {
+	defer fw.stopPending()
 	w, err := newDirectoryWatcher()
 	if err != nil {
 		return fmt.Errorf("创建 fsnotify watcher 失败: %w", err)
