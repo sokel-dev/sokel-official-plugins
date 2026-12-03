@@ -310,6 +310,52 @@ func TestFSWatcherReleasesPendingFilesOnExit(t *testing.T) {
 	}
 }
 
+func TestFSWatcherRemovesDirectoryInventory(t *testing.T) {
+	root := t.TempDir()
+	removed := filepath.Join(root, "reports")
+	nested := filepath.Join(removed, "daily")
+	known := filepath.Join(nested, "one.pdf")
+	neighbor := filepath.Join(root, "reports-archive", "two.pdf")
+	for _, path := range []string{known, neighbor} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("report"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var deleted []string
+	fw := newFSWatcher(watchCfg{root: root, settle: time.Hour}, fixtureWatchRoot(t, root),
+		func(kind, path string, _ os.FileInfo) {
+			if kind == "deleted" {
+				deleted = append(deleted, path)
+			}
+		})
+	w, err := newDirectoryWatcher()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	fw.w = w
+	if err := fw.addTree(root, false); err != nil {
+		t.Fatal(err)
+	}
+	fw.schedule(known)
+	fw.schedule(neighbor)
+	defer fw.stopPending()
+
+	fw.removed(removed)
+	if len(deleted) != 1 || deleted[0] != known {
+		t.Fatalf("unexpected delete events: %v", deleted)
+	}
+	if fw.known[known] || !fw.known[neighbor] || fw.pending[known] != nil || fw.pending[neighbor] == nil {
+		t.Fatal("directory removal did not isolate the affected inventory and pending files")
+	}
+	if _, ok := fw.dirs[nested]; ok {
+		t.Fatal("removed descendant is still in the directory inventory")
+	}
+}
+
 // The event contract is generated from the schema declaration: three events, consistent
 // common fields, and typed trigger functions exist.
 //

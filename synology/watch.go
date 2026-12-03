@@ -22,6 +22,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -126,7 +127,7 @@ type fsWatcher struct {
 	mu      sync.Mutex
 	known   map[string]bool // inventory of existing files: distinguishes created/changed; the initial inventory emits no events
 	pending map[string]*pendingFile
-	dirs    int
+	dirs    map[string]bool // inventoried directories; true if registration succeeded
 }
 
 type pendingFile struct {
@@ -135,7 +136,10 @@ type pendingFile struct {
 }
 
 func newFSWatcher(cfg watchCfg, root *os.Root, emit func(kind, path string, info os.FileInfo)) *fsWatcher {
-	return &fsWatcher{cfg: cfg, emit: emit, root: root, known: map[string]bool{}, pending: map[string]*pendingFile{}}
+	return &fsWatcher{
+		cfg: cfg, emit: emit, root: root,
+		known: map[string]bool{}, pending: map[string]*pendingFile{}, dirs: map[string]bool{},
+	}
 }
 
 // addTree: recursively adds watches + inventories existing files. When fire=true,
@@ -158,11 +162,10 @@ func (fw *fsWatcher) addTree(path string, fire bool) error {
 	var addErr error
 	if err := fw.w.add(path, dir); err != nil {
 		addErr = fmt.Errorf("加监听失败（%s）: %w", path, err)
-	} else {
-		fw.mu.Lock()
-		fw.dirs++
-		fw.mu.Unlock()
 	}
+	fw.mu.Lock()
+	fw.dirs[path] = addErr == nil || fw.dirs[path]
+	fw.mu.Unlock()
 	entries, err := dir.ReadDir(-1)
 	dir.Close()
 	if err != nil {
@@ -261,23 +264,38 @@ func (fw *fsWatcher) settleCheck(path string) {
 
 // removed: handles Remove/Rename (moving out of the tree counts as a delete): the file itself + if it's a directory, all known files beneath it.
 func (fw *fsWatcher) removed(path string) {
-	prefix := path + string(filepath.Separator)
 	fw.mu.Lock()
 	var gone []string
 	if fw.known[path] {
 		delete(fw.known, path)
 		gone = append(gone, path)
 	}
-	for k := range fw.known { // a moved/deleted directory doesn't get an individual Remove event for each inner file
-		if strings.HasPrefix(k, prefix) {
-			delete(fw.known, k)
-			gone = append(gone, k)
-		}
+	if p := fw.pending[path]; p != nil {
+		p.timer.Stop()
+		delete(fw.pending, path)
 	}
-	for k, p := range fw.pending {
-		if k == path || strings.HasPrefix(k, prefix) {
-			p.timer.Stop()
-			delete(fw.pending, k)
+	// Linux retires the entire subtree's watches before forwarding its removal.
+	// Other fsnotify backends can deliver stale descendant events after a move.
+	if _, directory := fw.dirs[path]; directory || runtime.GOOS != "linux" {
+		delete(fw.dirs, path)
+		prefix := strings.TrimSuffix(path, string(filepath.Separator)) + string(filepath.Separator)
+		for k := range fw.dirs {
+			if strings.HasPrefix(k, prefix) {
+				delete(fw.dirs, k)
+			}
+		}
+		// Moving or deleting a directory can omit individual removal events for its children.
+		for k := range fw.known {
+			if strings.HasPrefix(k, prefix) {
+				delete(fw.known, k)
+				gone = append(gone, k)
+			}
+		}
+		for k, p := range fw.pending {
+			if strings.HasPrefix(k, prefix) {
+				p.timer.Stop()
+				delete(fw.pending, k)
+			}
 		}
 	}
 	fw.mu.Unlock()
@@ -411,7 +429,12 @@ func runWatchSource(ctx plugin.SourceCtx) error {
 	// on the dashboard); on failure (typically the inotify limit), surface "error" pointing to the fix.
 	time.Sleep(300 * time.Millisecond)
 	fw.mu.Lock()
-	dirs := fw.dirs
+	var dirs int
+	for _, registered := range fw.dirs {
+		if registered {
+			dirs++
+		}
+	}
 	fw.mu.Unlock()
 	ctx.ReportStatus("running", fmt.Sprintf("监听 %s（%d 个目录，落定 %s）", cfg.root, dirs, cfg.settle))
 	log.Printf("[synology] 开始监听 %s（%d 个目录）", cfg.root, dirs)
