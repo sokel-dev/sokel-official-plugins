@@ -16,12 +16,13 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
-	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -120,7 +121,7 @@ type fsWatcher struct {
 	cfg  watchCfg
 	emit func(kind, path string, info os.FileInfo)
 
-	w       *fsnotify.Watcher
+	w       *directoryWatcher
 	root    *os.Root
 	mu      sync.Mutex
 	known   map[string]bool // inventory of existing files: distinguishes created/changed; the initial inventory emits no events
@@ -150,23 +151,26 @@ func (fw *fsWatcher) addTree(path string, fire bool) error {
 	if info, err := fw.root.Lstat(rel); err != nil || !info.IsDir() {
 		return nil
 	}
-	dir, err := openRootDir(fw.root, rel)
+	dir, err := fw.root.Open(rel + string(filepath.Separator) + ".")
 	if err != nil {
 		return nil // ignore inaccessible or removed subtrees
 	}
 	var addErr error
-	if err := fw.w.Add(path); err != nil {
+	if err := fw.w.add(path, dir); err != nil {
 		addErr = fmt.Errorf("加监听失败（%s）: %w", path, err)
 	} else {
 		fw.mu.Lock()
 		fw.dirs++
 		fw.mu.Unlock()
 	}
-	entries, err := fs.ReadDir(dir.FS(), ".")
+	entries, err := dir.ReadDir(-1)
 	dir.Close()
 	if err != nil {
 		return addErr
 	}
+	slices.SortFunc(entries, func(a, b os.DirEntry) int {
+		return cmp.Compare(a.Name(), b.Name())
+	})
 	for _, entry := range entries {
 		if isIgnoredName(entry.Name(), fw.cfg.ignore) {
 			continue
@@ -284,7 +288,7 @@ func (fw *fsWatcher) removed(path string) {
 
 // run: the main loop. Exits as soon as ctx is canceled (credential removed/changed).
 func (fw *fsWatcher) run(ctx context.Context) error {
-	w, err := fsnotify.NewWatcher()
+	w, err := newDirectoryWatcher()
 	if err != nil {
 		return fmt.Errorf("创建 fsnotify watcher 失败: %w", err)
 	}

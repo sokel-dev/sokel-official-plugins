@@ -79,7 +79,7 @@ func TestWatcherKeepsMetadataWithinCredentialRoot(t *testing.T) {
 	fw := newFSWatcher(watchCfg{root: root, settle: time.Hour}, fixtureWatchRoot(t, root), func(_, path string, _ os.FileInfo) {
 		reported = append(reported, path)
 	})
-	w, err := fsnotify.NewWatcher()
+	w, err := newDirectoryWatcher()
 	if err != nil {
 		t.Fatal(err)
 	}
