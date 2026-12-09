@@ -14,10 +14,12 @@ import (
 // Read it with sokel.CredentialAs[Cred](ctx), not ctx.Credential()["raw key"]: a misspelled
 // raw key compiles fine and silently binds nothing.
 type Cred struct {
-	BaseURL       string `sokel:"base_url,optional" label:"GitLab 地址"`
-	Token         string `sokel:"token" label:"访问令牌" secret:"true"`
-	WebhookSecret string `sokel:"webhook_secret,optional" label:"Webhook Secret" secret:"true"`
-	WatchProjects string `sokel:"watch_projects,optional" label:"事件盯哪些项目"`
+	BaseURL             string `sokel:"base_url,optional" label:"GitLab 地址"`
+	Token               string `sokel:"token" label:"访问令牌" secret:"true"`
+	WebhookSecret       string `sokel:"webhook_secret,optional" label:"Webhook Secret" secret:"true"`
+	WebhookSigningToken string `sokel:"webhook_signing_token,optional" label:"Webhook signing token" secret:"true"`
+	RepositoryChanges   string `sokel:"repository_changes,optional" label:"Emit project change signals"`
+	WatchProjects       string `sokel:"watch_projects,optional" label:"事件盯哪些项目"`
 }
 
 // credentialContract is the credential contract reported to the platform, exactly as declared.
@@ -41,6 +43,19 @@ func credentialContract() []contract.Field {
 			Label: "Webhook Secret",
 			Type:  contract.ParamType("secret"),
 			Desc:  "平台代收 webhook 用：GitLab 项目 Settings→Webhooks 里填的 Secret token，两边一致才收（防伪造）。不用 webhook 可留空",
+		},
+		{
+			Name:  "webhook_signing_token",
+			Label: "Webhook signing token",
+			Type:  contract.ParamType("secret"),
+			Desc:  "GitLab 19 signing token beginning with whsec_. When set, each delivery must have a valid signature.",
+		},
+		{
+			Name:    "repository_changes",
+			Label:   "Emit project change signals",
+			Type:    contract.ParamType("select"),
+			Desc:    "Enable repository_changed for authenticated webhooks. Older GitLab versions can send deliveries without a delivery ID.",
+			Options: []contract.Option{{Value: "false", Label: "false"}, {Value: "true", Label: "true"}},
 		},
 		{
 			Name:  "watch_projects",

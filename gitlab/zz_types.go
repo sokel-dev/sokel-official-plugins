@@ -145,6 +145,16 @@ type JobLogOut struct {
 	Lines int    `json:"lines" sokel:"lines"`
 }
 
+type MrApprovalsGetIn struct {
+	Project string `json:"project" sokel:"project"`
+	Iid     int    `json:"iid" sokel:"iid"`
+}
+
+type MrApprovalsGetOut struct {
+	Approved   bool     `json:"approved" sokel:"approved"`
+	ApprovedBy []string `json:"approved_by" sokel:"approved_by"`
+}
+
 type MrApproveIn struct {
 	Project string `json:"project" sokel:"project"`
 	Iid     int    `json:"iid" sokel:"iid"`
@@ -198,6 +208,15 @@ type MrDiscussionOut struct {
 	NoteID       int    `json:"note_id" sokel:"note_id"`
 }
 
+type MrGetIn struct {
+	Project string `json:"project" sokel:"project"`
+	Iid     int    `json:"iid" sokel:"iid"`
+}
+
+type MrGetOut struct {
+	Mr schema.MergeRequestDetails `json:"mr" sokel:"mr"`
+}
+
 type MrListIn struct {
 	Project      string `json:"project" sokel:"project"`
 	State        string `json:"state" sokel:"state"`
@@ -217,6 +236,7 @@ type MrMergeIn struct {
 	Iid                  int    `json:"iid" sokel:"iid"`
 	Squash               bool   `json:"squash" sokel:"squash"`
 	WhenPipelineSucceeds bool   `json:"when_pipeline_succeeds" sokel:"when_pipeline_succeeds"`
+	ExpectSHA            string `json:"expect_sha" sokel:"expect_sha"`
 }
 
 type MrMergeOut struct {
@@ -232,6 +252,19 @@ type MrNoteIn struct {
 
 type MrNoteOut struct {
 	NoteID int `json:"note_id" sokel:"note_id"`
+}
+
+type MrPipelinesListIn struct {
+	Project string `json:"project" sokel:"project"`
+	Iid     int    `json:"iid" sokel:"iid"`
+	Page    int    `json:"page" sokel:"page"`
+}
+
+type MrPipelinesListOut struct {
+	Pipelines []schema.Pipeline `json:"pipelines" sokel:"pipelines"`
+	Count     int               `json:"count" sokel:"count"`
+	Total     int               `json:"total" sokel:"total"`
+	HasMore   bool              `json:"has_more" sokel:"has_more"`
 }
 
 type MrUpdateIn struct {

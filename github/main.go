@@ -1,7 +1,7 @@
 // github — a Sokel first-party plugin: GitHub project maintenance automation (works with both
 // github.com and GitHub Enterprise Server).
 //
-// 43 operations cover six domains — repo/Issue/PR/Actions/releases/boards — plus a bot feedback
+// 46 operations cover six domains — repo/Issue/PR/Actions/releases/boards — plus a bot feedback
 // surface (commit status, check runs, reactions) and a call fallback. Events have two sources:
 // webhook and polling. See the top-of-file notes in schema/schema.go and README.md for design
 // decisions.
@@ -58,7 +58,10 @@ func main() {
 	OnPrMerge(p, opPrMerge)
 	OnPrFiles(p, opPrFiles)
 	OnPrReview(p, opPrReview)
+	OnPrReviewsList(p, opPrReviewsList)
 	OnPrRequestReviewers(p, opPrRequestReviewers)
+	OnCommitChecksList(p, opCommitChecksList)
+	OnCommitStatusesList(p, opCommitStatusesList)
 
 	// —— bot feedback surface ——
 	OnCommitStatusCreate(p, opCommitStatusCreate)

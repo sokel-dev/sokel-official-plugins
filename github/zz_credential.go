@@ -14,10 +14,14 @@ import (
 // Read it with sokel.CredentialAs[Cred](ctx), not ctx.Credential()["raw key"]: a misspelled
 // raw key compiles fine and silently binds nothing.
 type Cred struct {
-	BaseURL       string `sokel:"base_url,optional" label:"GitHub 地址"`
-	Token         string `sokel:"token" label:"访问令牌" secret:"true"`
-	WebhookSecret string `sokel:"webhook_secret,optional" label:"Webhook Secret" secret:"true"`
-	WatchRepos    string `sokel:"watch_repos,optional" label:"事件盯哪些仓库"`
+	BaseURL           string `sokel:"base_url,optional" label:"GitHub 地址"`
+	Token             string `sokel:"token,optional" label:"访问令牌" secret:"true"`
+	AppIssuer         string `sokel:"app_issuer,optional" label:"GitHub App issuer"`
+	InstallationID    string `sokel:"installation_id,optional" label:"Installation ID"`
+	AppPrivateKey     string `sokel:"app_private_key,optional" label:"GitHub App private key" secret:"true"`
+	RepositoryChanges string `sokel:"repository_changes,optional" label:"Emit repository change signals"`
+	WebhookSecret     string `sokel:"webhook_secret,optional" label:"Webhook Secret" secret:"true"`
+	WatchRepos        string `sokel:"watch_repos,optional" label:"事件盯哪些仓库"`
 }
 
 // credentialContract is the credential contract reported to the platform, exactly as declared.
@@ -30,11 +34,35 @@ func credentialContract() []contract.Field {
 			Desc:  "GitHub Enterprise Server 填根地址（如 https://github.example.com，**不用带 /api/v3**，插件会补）；留空 = github.com",
 		},
 		{
-			Name:     "token",
-			Label:    "访问令牌",
-			Type:     contract.ParamType("secret"),
-			Required: true,
-			Desc:     "个人访问令牌。经典令牌勾 repo（私有仓库）与 workflow（触发 Actions）；细粒度令牌按仓库授权，至少给 Contents/Issues/Pull requests 读写，要回写检查结果再加 Commit statuses 与 Checks。建议专建一个机器人账号",
+			Name:  "token",
+			Label: "访问令牌",
+			Type:  contract.ParamType("secret"),
+			Desc:  "Personal access token. Configure either this token or all three GitHub App fields.",
+		},
+		{
+			Name:  "app_issuer",
+			Label: "GitHub App issuer",
+			Type:  contract.ParamType("text"),
+			Desc:  "The GitHub App client ID (preferred) or application ID.",
+		},
+		{
+			Name:  "installation_id",
+			Label: "Installation ID",
+			Type:  contract.ParamType("text"),
+			Desc:  "The numeric ID of the GitHub App installation that grants this credential access to its repositories.",
+		},
+		{
+			Name:  "app_private_key",
+			Label: "GitHub App private key",
+			Type:  contract.ParamType("secret"),
+			Desc:  "The GitHub App private key. Paste single-line base64-encoded PEM in the form, or provide full PEM through the credentials API.",
+		},
+		{
+			Name:    "repository_changes",
+			Label:   "Emit repository change signals",
+			Type:    contract.ParamType("select"),
+			Desc:    "Enable the repository_changed webhook with a configured secret for state reconciliation.",
+			Options: []contract.Option{{Value: "false", Label: "false"}, {Value: "true", Label: "true"}},
 		},
 		{
 			Name:  "webhook_secret",

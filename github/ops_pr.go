@@ -3,6 +3,8 @@ package main
 // PR domain + bot feedback surface (commit status / check runs / reactions).
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -153,16 +155,21 @@ func opPrMerge(ctx plugin.Ctx, in *PrMergeIn) (*PrMergeOut, error) {
 		// 405 = merge conditions not met (conflict / checks not passed / draft), 409 = sha
 		// mismatch. Both are "didn't merge this time" rather than "errored", so downstream can
 		// branch on it.
-		msg := err.Error()
-		if strings.Contains(msg, "405") || strings.Contains(msg, "409") || strings.Contains(msg, "冲突") {
-			return &PrMergeOut{Merged: false, Message: msg}, nil
+		var upstream *githubHTTPError
+		if errors.As(err, &upstream) && (upstream.status == http.StatusMethodNotAllowed || upstream.status == http.StatusConflict) {
+			return &PrMergeOut{Merged: false, Message: upstream.Error()}, nil
 		}
 		return nil, err
 	}
-	m := digObj(raw)
-	return &PrMergeOut{
-		Merged: boolean(m, "merged"), SHA: str(m, "sha"), Message: str(m, "message"),
-	}, nil
+	var result struct {
+		Merged  *bool  `json:"merged"`
+		SHA     string `json:"sha"`
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil || result.Merged == nil || (*result.Merged && result.SHA == "") {
+		return nil, fmt.Errorf("GitHub returned an incomplete merge result; read the pull request before retrying")
+	}
+	return &PrMergeOut{Merged: *result.Merged, SHA: result.SHA, Message: result.Message}, nil
 }
 
 func opPrFiles(ctx plugin.Ctx, in *PrFilesIn) (*PrFilesOut, error) {
@@ -340,8 +347,7 @@ func opCheckRunCreate(ctx plugin.Ctx, in *CheckRunCreateIn) (*CheckRunCreateOut,
 	raw, _, err := ghCall(ctx, http.MethodPost, rp+"/check-runs", body)
 	if err != nil {
 		if strings.Contains(err.Error(), "403") {
-			return nil, fmt.Errorf("%w\n（Checks API 要求 GitHub App 或带 Checks 写权限的细粒度令牌；"+
-				"经典 PAT 建不了检查运行——退而求其次用「回写提交状态」）", err)
+			return nil, fmt.Errorf("%w\n建检查运行需要 GitHub App 的 Checks 写权限。细粒度个人令牌可授予 Commit statuses 写权限，用于回写提交状态。", err)
 		}
 		return nil, err
 	}

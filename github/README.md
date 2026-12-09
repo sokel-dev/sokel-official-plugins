@@ -3,7 +3,7 @@
 > For **people modifying this plugin**. End users see `docs/github.md` (reported during the
 > registration handshake, shown in the UI's "Usage" tab).
 
-GitHub project-maintenance automation, 43 operations + 10 events. The benchmark is the
+GitHub project-maintenance automation, 46 operations + 11 events. The benchmark is the
 various **GitHub bots** (the Probot family, Renovate, stale-bot, reviewdog, Mergify,
 release-drafter, ChatOps), and the bar is "can this set of operations rebuild those bots",
 not "is the REST API fully wrapped".
@@ -70,6 +70,33 @@ limit".
 **back** onto the PR page. Without these, review-type workflows can only post a comment, and
 comments don't participate in branch-protection required checks.
 
+### Reading review and CI signals for a merge
+
+Read the pull request first and retain its `head_sha`. `pr_reviews_list` includes dismissed and
+pending reviews and the commit each review refers to. `commit_checks_list` returns the latest check
+runs for that exact commit with the reporting GitHub App. `commit_statuses_list` returns legacy
+status contexts in upstream order, including repeat submissions. For a private repository, use
+Checks read access on the GitHub App for `commit_checks_list`. Fine-grained personal access tokens
+can read workflow runs and commit statuses with the corresponding Actions and Commit statuses permissions.
+Follow `has_more` for all three and
+keep upstream record IDs as strings. A missing response collection is an error; an empty array is a
+valid result. Repository protection remains authoritative when merging.
+
+Send the previously checked `head_sha` as `expect_sha` to `pr_merge`. GitHub 409 and 405 return
+`merged: false` with the upstream reason. Permission, rate-limit and unexpected response errors
+remain errors. After an ambiguous write result, re-read the pull request before retrying.
+
+GitHub App credentials exchange an RS256 app JWT for an installation token over HTTPS. One
+concurrent refresh per API address, issuer, installation, and key fingerprint is allowed. The cache
+holds at most 128 identities and refreshes within a minute of expiry. A 401 invalidates the rejected
+token without replaying a request. Store the PEM as a secret. The browser credential form accepts a
+single-line base64-encoded PEM. The credentials API also accepts PEM with line breaks.
+
+The opt-in `repository_changed` event requires a signed request and a delivery ID. App-mode
+deliveries must match the configured installation. It contains only keys useful for rereading the
+resource. A consumer should reconcile the current pull request or commit instead of deciding from a
+particular change notification.
+
 ### 7. Projects V2 is GraphQL-only
 
 The REST API for classic Projects has been retired. The four board operations go through
@@ -130,6 +157,7 @@ disabled take down the entire round.
 | `schema/schema.go` | Top-level comments + shared fields + repo-domain contract |
 | `schema/issue.go` | Issue-domain contract |
 | `schema/pr.go` | PR domain + bot-feedback-surface contract |
+| `schema/pr_signals.go` | Typed review, check-run and status outputs for the workspace |
 | `schema/actions.go` | Actions + releases + repo-housekeeping contract |
 | `schema/projects.go` | Boards + search + fallbacks + health-check contract |
 | `schema/events.go` | Event contract + credential contract |
@@ -248,11 +276,6 @@ doesn't backfill history), then go perform an action in the repo.
 
 ## Not done / out of scope
 
-- **GitHub App identity**. Only personal access tokens are supported right now. An App would
-  get a higher rate-limit quota, could create check runs, and could appear on PRs as an
-  "app" identity — but handling JWT signing and installation-token rotation is a different
-  scale of work. `check_run_create` returns 403 under a classic PAT, and the error message
-  says so.
 - **Discussions**. GraphQL only, with a shape very different from Issues; no demand has driven
   this yet.
 - **Organization-level operations** (member management, teams, org settings). This plugin is

@@ -42,7 +42,7 @@ func runEvents(ctx plugin.SourceCtx) error {
 		ctx.ReportStatus("idle", "凭证里没填「事件盯哪些仓库」，轮询源不启动")
 		return nil
 	}
-	if strings.TrimSpace(cred.Token) == "" {
+	if strings.TrimSpace(cred.Token) == "" && !usesGitHubApp(cred) {
 		ctx.ReportStatus("auth_required", "凭证里没有访问令牌")
 		return nil
 	}

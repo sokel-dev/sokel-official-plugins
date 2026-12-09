@@ -35,6 +35,14 @@ func baseOf(cred Cred) string {
 
 var httpClient = &http.Client{Timeout: 50 * time.Second}
 
+type gitLabHTTPError struct {
+	status int
+	cause  error
+}
+
+func (e *gitLabHTTPError) Error() string { return e.cause.Error() }
+func (e *gitLabHTTPError) Unwrap() error { return e.cause }
+
 // glCall makes one API call. Whether query or body is used is decided by method (GET uses query).
 // Returns the raw bytes plus response headers (pagination info lives in the headers).
 func glCall(ctx plugin.Ctx, method, path string, params map[string]any) ([]byte, http.Header, error) {
@@ -82,9 +90,12 @@ func glCall(ctx plugin.Ctx, method, path string, params map[string]any) ([]byte,
 		return nil, nil, fmt.Errorf("连接 GitLab 失败: %w（自建实例确认插件容器能达 base_url，自签证书要挂进系统信任）", err)
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if resp.StatusCode >= 300 {
-		return nil, resp.Header, glErr(resp.StatusCode, raw, path)
+		return nil, resp.Header, &gitLabHTTPError{status: resp.StatusCode, cause: glErr(resp.StatusCode, raw, path)}
+	}
+	if err != nil {
+		return nil, resp.Header, fmt.Errorf("read GitLab response: %w", err)
 	}
 	return raw, resp.Header, nil
 }

@@ -35,9 +35,6 @@ func handleWebhook(ctx sokel.WebhookCtx, req *sokel.WebhookRequest) sokel.Webhoo
 	}
 	event := req.Header("X-GitHub-Event")
 	delivery := req.Header("X-GitHub-Delivery")
-	if delivery == "" {
-		delivery = "nodelivery"
-	}
 	var body map[string]any
 	if json.Unmarshal(req.Body, &body) != nil {
 		return sokel.Text(400, "bad payload")
@@ -49,6 +46,12 @@ func handleWebhook(ctx sokel.WebhookCtx, req *sokel.WebhookRequest) sokel.Webhoo
 	}
 	repo := nestedStr(body, "repository", "full_name")
 	action := str(body, "action")
+	if reply := emitRepositoryChange(ctx, req, event, delivery, repo, action, body); reply != nil {
+		return *reply
+	}
+	if delivery == "" {
+		delivery = "nodelivery"
+	}
 
 	switch event {
 	case "push":
@@ -99,6 +102,54 @@ func handleWebhook(ctx sokel.WebhookCtx, req *sokel.WebhookRequest) sokel.Webhoo
 	// sends many types, a non-2xx makes it retry repeatedly, and after enough consecutive
 	// failures GitHub disables the whole webhook.
 	return sokel.OK()
+}
+
+// Repository changes are invalidation signals. In particular, check events can omit a PR
+// number for a fork and merge queue commits have their own SHA. The consumer rereads GitHub.
+func emitRepositoryChange(ctx sokel.WebhookCtx, req *sokel.WebhookRequest, kind, delivery, repo, action string, body map[string]any) *sokel.WebhookResponse {
+	if ctx.Credential()["repository_changes"] != "true" {
+		return nil
+	}
+	change := RepositoryChangedEvent{Repo: repo, Kind: kind, Action: action, DeliveryID: delivery}
+	switch kind {
+	case "issues":
+		change.Number = num(obj(body, "issue"), "number")
+	case "pull_request", "pull_request_review":
+		pr := obj(body, "pull_request")
+		change.Number = num(pr, "number")
+		change.HeadSHA = nested(pr, "head", "sha")
+	case "workflow_run", "check_run", "check_suite", "merge_group":
+		change.HeadSHA = nested(body, kind, "head_sha")
+	case "status":
+		change.HeadSHA = str(body, "sha")
+	case "deployment_status":
+		change.HeadSHA = nested(body, "deployment", "sha")
+	case "release":
+	default:
+		return nil
+	}
+	if strings.TrimSpace(ctx.Credential()["webhook_secret"]) == "" {
+		response := sokel.Text(401, "repository change signals require a configured webhook secret")
+		return &response
+	}
+	if strings.TrimSpace(delivery) == "" || len(delivery) > 128 || repo == "" {
+		response := sokel.Text(400, "repository change signals require a repository and delivery ID")
+		return &response
+	}
+	if installation := strings.TrimSpace(ctx.Credential()["installation_id"]); installation != "" {
+		var meta struct {
+			Installation struct{ ID json.Number } `json:"installation"`
+		}
+		if json.Unmarshal(req.Body, &meta) != nil || meta.Installation.ID.String() != installation {
+			response := sokel.Text(403, "delivery does not belong to this GitHub App installation")
+			return &response
+		}
+	}
+	if err := TriggerRepositoryChanged(ctx, "change:"+delivery, &change); err != nil {
+		response := sokel.Text(503, "repository change could not be accepted; redeliver the event")
+		return &response
+	}
+	return nil
 }
 
 // verifySignature checks the HMAC-SHA256 signature.

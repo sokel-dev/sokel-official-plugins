@@ -5,6 +5,7 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -271,20 +272,29 @@ func opMrMerge(ctx plugin.Ctx, in *MrMergeIn) (*MrMergeOut, error) {
 		return nil, fmt.Errorf("MR 编号要填（!42 的 42）")
 	}
 	body := map[string]any{"squash": in.Squash}
+	if sha := strings.TrimSpace(in.ExpectSHA); sha != "" {
+		body["sha"] = sha
+	}
 	if in.WhenPipelineSucceeds {
 		body["merge_when_pipeline_succeeds"] = true
 	}
 	raw, _, err := glCall(ctx, http.MethodPut,
 		fmt.Sprintf("/projects/%s/merge_requests/%d/merge", p, in.Iid), body)
 	if err != nil {
-		if strings.Contains(err.Error(), "405") {
+		var upstream *gitLabHTTPError
+		if errors.As(err, &upstream) && upstream.status == http.StatusMethodNotAllowed {
 			return nil, fmt.Errorf("GitLab 拒绝合并（405）——CI 未过、有冲突或分支被保护；MR 页面上看具体卡在哪")
 		}
 		return nil, err
 	}
-	var m map[string]any
-	_ = json.Unmarshal(raw, &m)
-	return &MrMergeOut{State: str(m, "state"), MergeCommitID: str(m, "merge_commit_sha")}, nil
+	var result struct {
+		State string `json:"state"`
+		SHA   string `json:"merge_commit_sha"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil || result.State == "" {
+		return nil, fmt.Errorf("GitLab returned an incomplete merge result; read the merge request before retrying")
+	}
+	return &MrMergeOut{State: result.State, MergeCommitID: result.SHA}, nil
 }
 
 func opMrNote(ctx plugin.Ctx, in *MrNoteIn) (*MrNoteOut, error) {
@@ -407,14 +417,18 @@ func opPipelinesList(ctx plugin.Ctx, in *PipelinesListIn) (*PipelinesListOut, er
 	}
 	out := &PipelinesListOut{}
 	for _, m := range digList(raw) {
-		out.Pipelines = append(out.Pipelines, schema.Pipeline{
-			ID: num(m, "id"), Status: str(m, "status"), Ref: str(m, "ref"),
-			SHA: str(m, "sha"), WebURL: str(m, "web_url"), CreatedAt: str(m, "created_at"),
-		})
+		out.Pipelines = append(out.Pipelines, pipelineFrom(m))
 	}
 	out.Count = len(out.Pipelines)
 	out.Total, out.HasMore = pageInfo(hdr)
 	return out, nil
+}
+
+func pipelineFrom(m map[string]any) schema.Pipeline {
+	return schema.Pipeline{
+		ID: num(m, "id"), Status: str(m, "status"), Ref: str(m, "ref"),
+		SHA: str(m, "sha"), WebURL: str(m, "web_url"), CreatedAt: str(m, "created_at"),
+	}
 }
 
 func opPipelineTrigger(ctx plugin.Ctx, in *PipelineTriggerIn) (*PipelineTriggerOut, error) {

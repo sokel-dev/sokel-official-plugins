@@ -59,8 +59,21 @@ func graphQLBase(cred Cred) string {
 
 var httpClient = &http.Client{Timeout: 50 * time.Second}
 
-func tokenOf(ctx plugin.Ctx) (string, error) {
-	t := strings.TrimSpace(credOf(ctx).Token)
+const githubAPIVersion = "2022-11-28"
+
+type githubHTTPError struct {
+	status int
+	cause  error
+}
+
+func (e *githubHTTPError) Error() string { return e.cause.Error() }
+func (e *githubHTTPError) Unwrap() error { return e.cause }
+
+func tokenOf(ctx plugin.Ctx, cred Cred) (string, error) {
+	if usesGitHubApp(cred) {
+		return getInstallationToken(ctx, cred)
+	}
+	t := strings.TrimSpace(cred.Token)
 	if t == "" {
 		return "", fmt.Errorf("凭证缺访问令牌——GitHub 头像 → Settings → Developer settings → " +
 			"Personal access tokens 创建（经典令牌勾 repo；细粒度令牌按仓库授权）")
@@ -73,7 +86,7 @@ func tokenOf(ctx plugin.Ctx) (string, error) {
 // both live in the headers).
 func ghCall(ctx plugin.Ctx, method, path string, params map[string]any) ([]byte, http.Header, error) {
 	cred := credOf(ctx)
-	token, err := tokenOf(ctx)
+	token, err := tokenOf(ctx, cred)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -98,7 +111,7 @@ func ghCall(ctx plugin.Ctx, method, path string, params map[string]any) ([]byte,
 	req.Header.Set("Authorization", "Bearer "+token)
 	// Declare the API version explicitly: without it, GitHub uses "the current default", and
 	// behavior will silently change whenever that default moves on.
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	req.Header.Set("X-GitHub-Api-Version", githubAPIVersion)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	if rd != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -109,9 +122,15 @@ func ghCall(ctx plugin.Ctx, method, path string, params map[string]any) ([]byte,
 			"（GHES 确认插件容器能达 base_url，自签证书要挂进系统信任）", err)
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	if resp.StatusCode >= 300 {
-		return nil, resp.Header, ghErr(resp.StatusCode, raw, path, resp.Header)
+		if resp.StatusCode == http.StatusUnauthorized {
+			invalidateInstallationToken(cred, token)
+		}
+		return nil, resp.Header, &githubHTTPError{status: resp.StatusCode, cause: ghErr(resp.StatusCode, raw, path, resp.Header)}
+	}
+	if err != nil {
+		return nil, resp.Header, fmt.Errorf("read GitHub response: %w", err)
 	}
 	return raw, resp.Header, nil
 }
@@ -220,7 +239,7 @@ func resetHint(h http.Header) string {
 // shows up as "returned empty data" — which looks like "this board is empty".
 func ghGraphQL(ctx plugin.Ctx, query string, vars map[string]any) (map[string]any, error) {
 	cred := credOf(ctx)
-	token, err := tokenOf(ctx)
+	token, err := tokenOf(ctx, cred)
 	if err != nil {
 		return nil, err
 	}
@@ -238,6 +257,9 @@ func ghGraphQL(ctx plugin.Ctx, query string, vars map[string]any) (map[string]an
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if resp.StatusCode >= 300 {
+		if resp.StatusCode == http.StatusUnauthorized {
+			invalidateInstallationToken(cred, token)
+		}
 		return nil, ghErr(resp.StatusCode, raw, "/graphql", resp.Header)
 	}
 	var out struct {

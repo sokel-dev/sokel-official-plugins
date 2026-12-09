@@ -271,6 +271,8 @@ func (MrMerge) Inputs() []contract.FieldSpec {
 		field.Int("iid").Label("MR 编号"),
 		field.Bool("squash").Label("squash 合并").Default(false),
 		field.Bool("when_pipeline_succeeds").Label("等流水线过了再合").Default(false),
+		field.String("expect_sha").Label("Expected head commit").
+			Desc("The checked source commit. GitLab rejects the merge if the merge request head changes.").Optional(),
 	}
 }
 
@@ -970,6 +972,23 @@ type Events struct{}
 
 func (Events) CommonFields() []string { return []string{"project"} }
 
+type RepositoryChanged struct{}
+
+func (RepositoryChanged) EventMeta() contract.EventMeta {
+	return contract.EventMeta{ID: "repository_changed", Label: "Project changed", Desc: "Authenticated webhook signal to refresh current project state from GitLab."}
+}
+
+func (RepositoryChanged) Fields() []contract.FieldSpec {
+	return []contract.FieldSpec{
+		eventProjectField(),
+		field.String("kind").Label("Webhook event").Desc("GitLab event kind, such as issue, merge_request, pipeline, release or deployment."),
+		field.String("action").Label("Upstream action").Desc("Action or state reported in this delivery.").Optional(),
+		field.Int("iid").Label("Issue or MR number").Desc("Project-local number, if the delivery identifies an issue or merge request.").Optional(),
+		field.String("head_sha").Label("Affected commit").Desc("Git revision touched by the delivery, if available.").Optional(),
+		field.String("delivery_id").Label("Delivery ID").Desc("GitLab webhook-id or Idempotency-Key. Older authenticated deliveries use a fingerprint of the event type and exact request body."),
+	}
+}
+
 // Credential: instance address + PAT. The same scheme covers both self-hosted CE and gitlab.com.
 type Credential struct{}
 
@@ -983,6 +1002,10 @@ func (Credential) CredentialFields() []contract.FieldSpec {
 		field.Secret("webhook_secret").Label("Webhook Secret").
 			Desc("平台代收 webhook 用：GitLab 项目 Settings→Webhooks 里填的 Secret token，" +
 				"两边一致才收（防伪造）。不用 webhook 可留空").Optional(),
+		field.Secret("webhook_signing_token").Label("Webhook signing token").
+			Desc("GitLab 19 signing token beginning with whsec_. When set, each delivery must have a valid signature.").Optional(),
+		field.Select("repository_changes", "false", "true").Label("Emit project change signals").
+			Desc("Enable repository_changed for authenticated webhooks. Older GitLab versions can send deliveries without a delivery ID.").Optional(),
 		field.Text("watch_projects").Label("事件盯哪些项目").
 			Desc("path 形态逗号分隔（如 backend/server,infra/deploy）。**填了才启动事件源**：" +
 				"新提交/新 MR/合并/新 Issue/流水线失败 会触发工作流（轮询，约 1 分钟延迟；" +
