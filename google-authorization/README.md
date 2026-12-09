@@ -1,0 +1,13 @@
+# Google Authorization
+
+Standalone OAuth worker for Sokel business plugins. The generated SDK operations are reserved for the platform's authorization service. They use a single Web application registration configured through deployment secrets.
+
+See [configuration and usage](docs/google-authorization.md). Local tests verify the HTTP form bodies and response handling against a synthetic upstream. A standalone worker also registered with a local Sokel broker and returned its capabilities to the administrator probe. Live OAuth acceptance requires a Google test account and the matching Sokel callback.
+
+```sh
+go generate ./...
+go run github.com/sokel-dev/sokel-plugin-sdk/cmd/sokel-gen check .
+go test -race ./...
+go vet ./...
+go build ./...
+```

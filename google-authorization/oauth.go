@@ -1,0 +1,145 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+const (
+	googleConsentURL = "https://accounts.google.com/o/oauth2/v2/auth"
+	googleTokenURL   = "https://oauth2.googleapis.com/token"
+	googleRevokeURL  = "https://oauth2.googleapis.com/revoke"
+	maxResponseBytes = 64 << 10
+)
+
+type googleOAuth struct {
+	clientID, clientSecret, redirectURI string
+	tokenURL, revokeURL                 string
+	client                              *http.Client
+}
+
+func newGoogleOAuth(clientID, clientSecret, redirectURI string) (googleOAuth, error) {
+	if strings.TrimSpace(clientID) == "" || strings.TrimSpace(clientSecret) == "" || !validRedirectURI(redirectURI) {
+		return googleOAuth{}, errors.New("set the Google OAuth client ID, client secret, and registered callback URL")
+	}
+	return googleOAuth{
+		clientID: clientID, clientSecret: clientSecret, redirectURI: redirectURI,
+		tokenURL: googleTokenURL, revokeURL: googleRevokeURL,
+		client: &http.Client{
+			Timeout: 12 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
+	}, nil
+}
+
+func validRedirectURI(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+		return false
+	}
+	return u.Scheme == "https" || u.Scheme == "http" && (u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback())
+}
+
+func (g googleOAuth) begin(in *AuthProviderV1BeginIn) (*AuthProviderV1BeginOut, error) {
+	scopes := strings.Join(strings.Fields(in.Scopes), " ")
+	if in.State == "" || scopes == "" {
+		return nil, errors.New("authorization state and scopes are required")
+	}
+	query := url.Values{
+		"client_id": {g.clientID}, "redirect_uri": {g.redirectURI}, "response_type": {"code"},
+		"scope": {scopes}, "state": {in.State}, "access_type": {"offline"}, "prompt": {"consent"},
+	}
+	if in.CodeChallenge != "" {
+		query.Set("code_challenge", in.CodeChallenge)
+		query.Set("code_challenge_method", "S256")
+	}
+	return &AuthProviderV1BeginOut{URL: googleConsentURL + "?" + query.Encode()}, nil
+}
+
+func (g googleOAuth) exchange(ctx context.Context, in *AuthProviderV1ExchangeIn) (*AuthProviderV1ExchangeOut, error) {
+	form := url.Values{"grant_type": {"authorization_code"}, "code": {in.Code}, "redirect_uri": {g.redirectURI}}
+	if in.CodeVerifier != "" {
+		form.Set("code_verifier", in.CodeVerifier)
+	}
+	token, err := g.requestToken(ctx, form)
+	if err != nil {
+		return nil, err
+	}
+	if token.RefreshToken == "" {
+		return nil, errors.New("Google did not return a refresh token. Connect the Google account again")
+	}
+	return &token, nil
+}
+
+func (g googleOAuth) refresh(ctx context.Context, in *AuthProviderV1RefreshIn) (*AuthProviderV1RefreshOut, error) {
+	token, err := g.requestToken(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {in.RefreshToken}})
+	if err != nil {
+		return nil, err
+	}
+	refreshed := AuthProviderV1RefreshOut(token)
+	return &refreshed, nil
+}
+
+func (g googleOAuth) revoke(ctx context.Context, in *AuthProviderV1RevokeIn) (*AuthProviderV1RevokeOut, error) {
+	if _, err := g.postForm(ctx, g.revokeURL, url.Values{"token": {in.RefreshToken}}); err != nil {
+		return nil, err
+	}
+	return &AuthProviderV1RevokeOut{Revoked: true}, nil
+}
+
+func (g googleOAuth) requestToken(ctx context.Context, form url.Values) (AuthProviderV1ExchangeOut, error) {
+	form.Set("client_id", g.clientID)
+	form.Set("client_secret", g.clientSecret)
+	data, err := g.postForm(ctx, g.tokenURL, form)
+	if err != nil {
+		return AuthProviderV1ExchangeOut{}, err
+	}
+	var response struct {
+		AccessToken  string  `json:"access_token"`
+		RefreshToken string  `json:"refresh_token"`
+		ExpiresIn    float64 `json:"expires_in"`
+		Scope        string  `json:"scope"`
+	}
+	if err := json.Unmarshal(data, &response); err != nil || response.AccessToken == "" || response.ExpiresIn <= 0 {
+		return AuthProviderV1ExchangeOut{}, errors.New("Google returned an invalid token response")
+	}
+	return AuthProviderV1ExchangeOut{
+		AccessToken: response.AccessToken, RefreshToken: response.RefreshToken,
+		ExpiresIn: response.ExpiresIn, Scopes: response.Scope,
+	}, nil
+}
+
+func (g googleOAuth) postForm(ctx context.Context, endpoint string, form url.Values) ([]byte, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, errors.New("could not build the Google OAuth request")
+	}
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	response, err := g.client.Do(request)
+	if err != nil {
+		return nil, errors.New("could not reach Google OAuth")
+	}
+	defer response.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
+	if err != nil || len(data) > maxResponseBytes {
+		return nil, errors.New("could not read the Google OAuth response")
+	}
+	if response.StatusCode != http.StatusOK {
+		var failure struct{ Error string }
+		if json.Unmarshal(data, &failure) == nil && failure.Error == "invalid_grant" {
+			return nil, errors.New("Google rejected this grant. Connect the Google account again")
+		}
+		return nil, fmt.Errorf("Google OAuth returned HTTP %d", response.StatusCode)
+	}
+	return data, nil
+}

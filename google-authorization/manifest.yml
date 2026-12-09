@@ -1,0 +1,56 @@
+plugin:
+  org: sokel
+  name: google-authorization
+  label: Google Authorization
+  desc: Authorize Google accounts for Sokel business plugins
+  version: 0.1.0
+  icon: icon.svg
+  doc: docs/google-authorization.md
+codegen:
+  lang: go
+operations:
+  - id: auth_provider_v1_describe
+    label: Describe authorization capabilities
+    internal: true
+    timeoutSec: 5
+    outputs:
+      - {name: provider, label: Provider identifier, type: string, required: true}
+      - {name: login, label: Platform login supported, type: boolean, required: true}
+      - {name: credentials, label: Business authorization supported, type: boolean, required: true}
+  - id: auth_provider_v1_begin
+    label: Create Google consent URL
+    internal: true
+    timeoutSec: 5
+    inputs:
+      - {name: state, label: Signed authorization state, type: string, required: true}
+      - {name: scopes, label: Space-delimited OAuth scopes, type: string, required: true}
+      - {name: code_challenge, label: S256 PKCE challenge, type: string}
+    outputs:
+      - {name: url, label: Browser consent URL, type: string, required: true}
+  - id: auth_provider_v1_exchange
+    label: Exchange Google authorization code
+    internal: true
+    timeoutSec: 15
+    inputs:
+      - {name: code, label: Authorization code, type: secret, required: true}
+      - {name: code_verifier, label: PKCE verifier, type: secret}
+    outputs: &token_outputs
+      - {name: access_token, label: Access token, type: secret, required: true}
+      - {name: refresh_token, label: Refresh token, type: secret}
+      - {name: expires_in, label: Expiry in seconds, type: number, required: true}
+      - {name: scopes, label: Space-delimited OAuth scopes, type: string}
+  - id: auth_provider_v1_refresh
+    label: Refresh Google access token
+    internal: true
+    timeoutSec: 15
+    inputs:
+      - {name: refresh_token, label: Refresh token, type: secret, required: true}
+    outputs: *token_outputs
+  - id: auth_provider_v1_revoke
+    label: Revoke Google grant
+    internal: true
+    timeoutSec: 15
+    inputs:
+      - {name: refresh_token, label: Refresh token, type: secret, required: true}
+    outputs:
+      - {name: revoked, label: Grant revoked, type: boolean, required: true}

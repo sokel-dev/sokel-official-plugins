@@ -1,0 +1,23 @@
+{
+  "Google Authorization": "Google 授权",
+  "Authorize Google accounts for Sokel business plugins": "为 Sokel 业务插件授权 Google 账号",
+  "Describe authorization capabilities": "查询授权能力",
+  "Provider identifier": "服务商标识",
+  "Platform login supported": "支持平台登录",
+  "Business authorization supported": "支持业务授权",
+  "Create Google consent URL": "生成 Google 授权页地址",
+  "Signed authorization state": "经过签名的授权状态",
+  "Space-delimited OAuth scopes": "以空格分隔的 OAuth 权限",
+  "S256 PKCE challenge": "S256 PKCE 挑战值",
+  "Browser consent URL": "浏览器授权页地址",
+  "Exchange Google authorization code": "用 Google 授权码换取令牌",
+  "Authorization code": "授权码",
+  "PKCE verifier": "PKCE 验证值",
+  "Access token": "访问令牌",
+  "Refresh token": "刷新令牌",
+  "Expiry in seconds": "有效期（秒）",
+  "Refresh Google access token": "刷新 Google 访问令牌",
+  "Revoke Google grant": "撤销 Google 授权",
+  "Grant revoked": "授权已撤销",
+  "# Google Authorization\n\nRun an independent Google OAuth worker for Sokel business plugins. This worker builds consent URLs, exchanges authorization codes, refreshes access tokens, and revokes grants. Its declared purpose is business authorization.\n\n## Configure the worker\n\nRegister a Web application OAuth client in Google Cloud. Register the exact callback URL for the Sokel environment and enable only the Google APIs your business plugins use. In a test project, add the test account to the consent screen test users. [Google OAuth setup](https://developers.google.com/identity/protocols/oauth2/web-server)\n\nInstall the worker into a dedicated Sokel NATS access group managed by a trusted administrator. Supply `SOKEL_ENDPOINT`, `SOKEL_TOKEN`, `SOKEL_GOOGLE_AUTH_CLIENT_ID`, `SOKEL_GOOGLE_AUTH_CLIENT_SECRET`, and `SOKEL_GOOGLE_AUTH_REDIRECT_URI` through your deployment environment. The worker needs outbound connectivity to Sokel and `oauth2.googleapis.com`. The browser opens `accounts.google.com` and returns to the registered Sokel callback.\n\nThe Sokel administrator can probe the worker through `POST /api/v1/platform/authorization-providers:probe` using the installed plugin ID and its access group ID. The expected provider is `google`, the protocol version is `1`, and `credentials` is `true`. Connecting actual business credentials requires a Sokel version that routes the complete authorization lifecycle to this worker.\n": "# Google 授权\n\n为 Sokel 业务插件运行独立的 Google OAuth 实例。它生成授权页地址、换取令牌、刷新访问令牌和撤销授权，用途为业务授权。\n\n## 配置授权实例\n\n在 Google Cloud 登记 Web 应用 OAuth 客户端，填写与 Sokel 环境完全一致的回调地址，并启用业务插件需要的 Google API。测试项目需要在同意屏幕中添加测试账号。[Google OAuth 配置指南](https://developers.google.com/identity/protocols/oauth2/web-server)\n\n将实例安装到由受信管理员管理的专用 NATS 接入组。通过部署环境注入 `SOKEL_ENDPOINT`、`SOKEL_TOKEN`、`SOKEL_GOOGLE_AUTH_CLIENT_ID`、`SOKEL_GOOGLE_AUTH_CLIENT_SECRET` 和 `SOKEL_GOOGLE_AUTH_REDIRECT_URI`。实例需要连通 Sokel 和 `oauth2.googleapis.com`。用户浏览器打开 `accounts.google.com`，授权完成后返回登记的 Sokel 回调地址。\n\n管理员可以用 `POST /api/v1/platform/authorization-providers:probe` 和安装后的插件 ID、接入组 ID 检查实例。预期厂商为 `google`、协议版本为 `1`、`credentials` 为 `true`。实际连接业务凭证需要支持完整独立授权流程的 Sokel 版本。\n"
+}
