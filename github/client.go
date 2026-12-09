@@ -59,6 +59,14 @@ func graphQLBase(cred Cred) string {
 
 var httpClient = &http.Client{Timeout: 50 * time.Second}
 
+type githubHTTPError struct {
+	status int
+	cause  error
+}
+
+func (e *githubHTTPError) Error() string { return e.cause.Error() }
+func (e *githubHTTPError) Unwrap() error { return e.cause }
+
 func tokenOf(ctx plugin.Ctx) (string, error) {
 	t := strings.TrimSpace(credOf(ctx).Token)
 	if t == "" {
@@ -109,9 +117,12 @@ func ghCall(ctx plugin.Ctx, method, path string, params map[string]any) ([]byte,
 			"（GHES 确认插件容器能达 base_url，自签证书要挂进系统信任）", err)
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	if resp.StatusCode >= 300 {
-		return nil, resp.Header, ghErr(resp.StatusCode, raw, path, resp.Header)
+		return nil, resp.Header, &githubHTTPError{status: resp.StatusCode, cause: ghErr(resp.StatusCode, raw, path, resp.Header)}
+	}
+	if err != nil {
+		return nil, resp.Header, fmt.Errorf("read GitHub response: %w", err)
 	}
 	return raw, resp.Header, nil
 }

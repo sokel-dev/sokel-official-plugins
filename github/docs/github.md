@@ -82,10 +82,16 @@ GitHub 头像 → **Settings → Developer settings → Personal access tokens**
 | **PR 评审回执** 跑检查然后把结论写回 PR 页面 | 触发器「新 PR」→ PR 改了哪些文件 → 你的检查 → 回写提交状态（用事件里的 `head_sha`） |
 | **行内评审意见** | 提交评审，`comments` 填文件+行号 |
 | **ChatOps** 在评论里打 `/deploy` | 触发器「PR 有新评论」→ 判 `author_association` 与 `is_bot` → 加表情 👀 → 干活 → 加表情 🚀 |
-| **自动合并** 检查过了就合 | 触发器「PR 有评审」→ 判条件 → 合 PR（**`expect_sha` 填 `head_sha`**） |
+| **按提交检查再合并** | 查 PR → 读评审、检查运行和提交状态 → 按仓库规则决定是否合并（`expect_sha` 填刚检查的 `head_sha`） |
 | **开 PR 的机器人**（改依赖、回合补丁） | 建分支 → 写文件 → 开 PR → 请人评审 |
 | **发版通知** | 触发器「有新发布」→ 发消息 |
 | **CI 看门狗** | 触发器「工作流失败」→ 运行的作业 → 作业日志 → 开 Issue 或通知 |
+
+## 读取评审与 CI
+
+- `pr_reviews_list` 按 PR 编号分页读取评审。结果包含已撤销、待提交的评审，以及评审对应的提交。
+- `commit_checks_list` 用完整提交 SHA 查询检查运行，结果包含报告检查的 GitHub App、进度和结论。`commit_statuses_list` 则读取旧式提交状态，同一状态上下文可能有多条记录，最新一条在前。
+- 三个查询都用 `has_more` 判断是否还有下一页。没有状态或状态尚未完成时，继续等待仓库要求的结果。合并请求带 `expect_sha`，让 GitHub 在提交变化时拒绝本次操作。结果不确定时先查 PR，再决定是否重试。
 
 ## 几个会让人卡住的地方
 

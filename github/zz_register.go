@@ -123,10 +123,46 @@ func OnCollaboratorsList(h plugin.Host, fn func(plugin.Ctx, *CollaboratorsListIn
 	})
 }
 
+// OnCommitChecksList registers the implementation of "commit_checks_list".
+func OnCommitChecksList(h plugin.Host, fn func(plugin.Ctx, *CommitChecksListIn) (*CommitChecksListOut, error)) {
+	h.Register(contract.OperationOf(&schema.CommitChecksList{}), func(ctx plugin.Ctx, raw json.RawMessage, out plugin.Sink) error {
+		var in CommitChecksListIn
+		if err := contract.BindInput(raw, &in); err != nil {
+			return err
+		}
+		res, err := fn(ctx, &in)
+		if err != nil {
+			return err
+		}
+		if res != nil {
+			out.Vars(res)
+		}
+		return nil
+	})
+}
+
 // OnCommitStatusCreate registers the implementation of "commit_status_create".
 func OnCommitStatusCreate(h plugin.Host, fn func(plugin.Ctx, *CommitStatusCreateIn) (*CommitStatusCreateOut, error)) {
 	h.Register(contract.OperationOf(&schema.CommitStatusCreate{}), func(ctx plugin.Ctx, raw json.RawMessage, out plugin.Sink) error {
 		var in CommitStatusCreateIn
+		if err := contract.BindInput(raw, &in); err != nil {
+			return err
+		}
+		res, err := fn(ctx, &in)
+		if err != nil {
+			return err
+		}
+		if res != nil {
+			out.Vars(res)
+		}
+		return nil
+	})
+}
+
+// OnCommitStatusesList registers the implementation of "commit_statuses_list".
+func OnCommitStatusesList(h plugin.Host, fn func(plugin.Ctx, *CommitStatusesListIn) (*CommitStatusesListOut, error)) {
+	h.Register(contract.OperationOf(&schema.CommitStatusesList{}), func(ctx plugin.Ctx, raw json.RawMessage, out plugin.Sink) error {
+		var in CommitStatusesListIn
 		if err := contract.BindInput(raw, &in); err != nil {
 			return err
 		}
@@ -523,6 +559,24 @@ func OnPrRequestReviewers(h plugin.Host, fn func(plugin.Ctx, *PrRequestReviewers
 func OnPrReview(h plugin.Host, fn func(plugin.Ctx, *PrReviewIn) (*PrReviewOut, error)) {
 	h.Register(contract.OperationOf(&schema.PrReview{}), func(ctx plugin.Ctx, raw json.RawMessage, out plugin.Sink) error {
 		var in PrReviewIn
+		if err := contract.BindInput(raw, &in); err != nil {
+			return err
+		}
+		res, err := fn(ctx, &in)
+		if err != nil {
+			return err
+		}
+		if res != nil {
+			out.Vars(res)
+		}
+		return nil
+	})
+}
+
+// OnPrReviewsList registers the implementation of "pr_reviews_list".
+func OnPrReviewsList(h plugin.Host, fn func(plugin.Ctx, *PrReviewsListIn) (*PrReviewsListOut, error)) {
+	h.Register(contract.OperationOf(&schema.PrReviewsList{}), func(ctx plugin.Ctx, raw json.RawMessage, out plugin.Sink) error {
+		var in PrReviewsListIn
 		if err := contract.BindInput(raw, &in); err != nil {
 			return err
 		}

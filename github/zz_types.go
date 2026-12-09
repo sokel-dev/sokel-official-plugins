@@ -91,6 +91,18 @@ type CollaboratorsListOut struct {
 	HasMore       bool                  `json:"has_more" sokel:"has_more"`
 }
 
+type CommitChecksListIn struct {
+	Repo string `json:"repo" sokel:"repo"`
+	SHA  string `json:"sha" sokel:"sha"`
+	Page int    `json:"page" sokel:"page"`
+}
+
+type CommitChecksListOut struct {
+	Checks  []schema.CommitCheck `json:"checks" sokel:"checks"`
+	Count   int                  `json:"count" sokel:"count"`
+	HasMore bool                 `json:"has_more" sokel:"has_more"`
+}
+
 type CommitStatusCreateIn struct {
 	Repo        string `json:"repo" sokel:"repo"`
 	SHA         string `json:"sha" sokel:"sha"`
@@ -103,6 +115,18 @@ type CommitStatusCreateIn struct {
 type CommitStatusCreateOut struct {
 	StatusID int    `json:"status_id" sokel:"status_id"`
 	Context  string `json:"context" sokel:"context"`
+}
+
+type CommitStatusesListIn struct {
+	Repo string `json:"repo" sokel:"repo"`
+	SHA  string `json:"sha" sokel:"sha"`
+	Page int    `json:"page" sokel:"page"`
+}
+
+type CommitStatusesListOut struct {
+	Statuses []schema.CommitStatus `json:"statuses" sokel:"statuses"`
+	Count    int                   `json:"count" sokel:"count"`
+	HasMore  bool                  `json:"has_more" sokel:"has_more"`
 }
 
 type CommitsListIn struct {
@@ -392,6 +416,18 @@ type PrReviewOut struct {
 	ReviewID int    `json:"review_id" sokel:"review_id"`
 	State    string `json:"state" sokel:"state"`
 	URL      string `json:"url" sokel:"url"`
+}
+
+type PrReviewsListIn struct {
+	Repo   string `json:"repo" sokel:"repo"`
+	Number int    `json:"number" sokel:"number"`
+	Page   int    `json:"page" sokel:"page"`
+}
+
+type PrReviewsListOut struct {
+	Reviews []schema.PRReview `json:"reviews" sokel:"reviews"`
+	Count   int               `json:"count" sokel:"count"`
+	HasMore bool              `json:"has_more" sokel:"has_more"`
 }
 
 type PrUpdateIn struct {
