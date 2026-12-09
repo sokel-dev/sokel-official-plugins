@@ -985,7 +985,7 @@ func (RepositoryChanged) Fields() []contract.FieldSpec {
 		field.String("action").Label("Upstream action").Desc("Action or state reported in this delivery.").Optional(),
 		field.Int("iid").Label("Issue or MR number").Desc("Project-local number, if the delivery identifies an issue or merge request.").Optional(),
 		field.String("head_sha").Label("Affected commit").Desc("Git revision touched by the delivery, if available.").Optional(),
-		field.String("delivery_id").Label("Delivery ID").Desc("GitLab webhook-id or Idempotency-Key, stable across redelivery."),
+		field.String("delivery_id").Label("Delivery ID").Desc("GitLab webhook-id or Idempotency-Key. Older authenticated deliveries use a fingerprint of the event type and exact request body."),
 	}
 }
 

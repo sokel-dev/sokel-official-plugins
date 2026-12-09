@@ -60,3 +60,44 @@ func TestGitLabRepositoryChangeSignedDelivery(t *testing.T) {
 		})
 	}
 }
+
+func TestGitLabLegacyRepositoryChangeDeliveryIdentity(t *testing.T) {
+	body := []byte(`{"project":{"path_with_namespace":"team/work"},"object_attributes":{"iid":5,"action":"reopen"}}`)
+	changed := []byte(`{"project":{"path_with_namespace":"team/work"},"object_attributes":{"iid":5,"action":"update"}}`)
+	deliver := func(payload []byte, secret, header, event string) (int, string) {
+		t.Helper()
+		var eventID string
+		ctx := &fakeSourceCtx{fakeCtx: newFake(map[string]string{
+			"repository_changes": "true",
+			"webhook_secret":     "test-secret",
+		}), onTrigger: func(kind, id string) {
+			if kind == "repository_changed" {
+				eventID = id
+			}
+		}}
+		response := handleWebhook(ctx, &sokel.WebhookRequest{Body: payload, Headers: map[string]string{
+			"X-Gitlab-Event": event, "X-Gitlab-Token": secret, "Idempotency-Key": header,
+		}})
+		return response.Status, eventID
+	}
+
+	status, id := deliver(body, "test-secret", "", "Issue Hook")
+	if status != 200 || id == "" {
+		t.Fatalf("authenticated legacy delivery = %d, %q; want 200 and a delivery identity", status, id)
+	}
+	if status, repeat := deliver(body, "test-secret", "", "Issue Hook"); status != 200 || repeat != id {
+		t.Errorf("legacy redelivery = %d, %q; want 200 and %q", status, repeat, id)
+	}
+	if _, different := deliver(changed, "test-secret", "", "Issue Hook"); different == "" || different == id {
+		t.Errorf("changed payload reused delivery identity %q", different)
+	}
+	if _, different := deliver(body, "test-secret", "", "Merge Request Hook"); different == "" || different == id {
+		t.Errorf("different event type reused delivery identity %q", different)
+	}
+	if status, upstreamID := deliver(body, "test-secret", "provider-id", "Issue Hook"); status != 200 || upstreamID != "change:provider-id" {
+		t.Errorf("upstream delivery identity = %d, %q", status, upstreamID)
+	}
+	if status, invalid := deliver(body, "wrong-secret", "", "Issue Hook"); status != 401 || invalid != "" {
+		t.Errorf("unauthenticated legacy delivery = %d, %q", status, invalid)
+	}
+}

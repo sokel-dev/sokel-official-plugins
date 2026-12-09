@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"strconv"
 	"strings"
 	"time"
@@ -69,9 +70,17 @@ func emitRepositoryChange(ctx sokel.WebhookCtx, req *sokel.WebhookRequest, event
 		return &response
 	}
 	change.DeliveryID = defStr(strings.TrimSpace(req.Header("webhook-id")), strings.TrimSpace(req.Header("Idempotency-Key")))
-	if change.DeliveryID == "" || len(change.DeliveryID) > 128 || project == "" {
-		response := sokel.Text(400, "project change signals require a project and stable delivery ID")
+	if len(change.DeliveryID) > 128 || project == "" {
+		response := sokel.Text(400, "project change signals require a project and a valid delivery ID")
 		return &response
+	}
+	if change.DeliveryID == "" {
+		// Older GitLab releases authenticate the webhook with a shared secret but
+		// send no stable delivery ID. Identical payloads signal the same reread.
+		digest := sha256.New()
+		digest.Write([]byte(event + "\x00"))
+		digest.Write(req.Body)
+		change.DeliveryID = "legacy-sha256:" + hex.EncodeToString(digest.Sum(nil))
 	}
 	if err := TriggerRepositoryChanged(ctx, "change:"+change.DeliveryID, &change); err != nil {
 		response := sokel.Text(503, "project change could not be accepted; redeliver the event")

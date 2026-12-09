@@ -75,6 +75,11 @@ webhook_secret and select Push / Merge request / Issues / Pipeline events.
 It uses **the same typed event contract as polling**: Push, MR opened, MR merged, Issue opened, and Pipeline failed.
 The canvas does not need to distinguish the origin. **Choose either webhooks or polling**; enabling both triggers twice for the same action.
 
+Enable `repository_changed` to refresh state after an issue, merge request, pipeline, release, or deployment event.
+GitLab 19 supports signing tokens. Earlier versions can use a secret token. After authenticating, the plugin uses
+the upstream delivery ID when available or fingerprints the event type and exact payload on older GitLab versions.
+Read the affected project, item, or commit to obtain the current state.
+
 **For “create an issue, then add a label,” use `issue_labeled`**. Adding a label is an *update* in GitLab,
 not an open event, so `issue_opened` **does not fire again**. To review an issue before assigning work,
 listen for `issue_labeled`, which includes `added_labels` for this change and `labels` for all current labels.
