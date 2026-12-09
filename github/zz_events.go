@@ -143,6 +143,17 @@ type ReleasePublishedEvent struct {
 	Source     string `json:"source" sokel:"source"`
 }
 
+// RepositoryChangedEvent is the payload of the "Repository changed" event.
+// Signed webhook signal to refresh an issue, pull request, commit, or release from GitHub.
+type RepositoryChangedEvent struct {
+	Repo       string `json:"repo" sokel:"repo"`
+	Kind       string `json:"kind" sokel:"kind"`
+	Action     string `json:"action" sokel:"action"`
+	Number     int    `json:"number" sokel:"number"`
+	HeadSHA    string `json:"head_sha" sokel:"head_sha"`
+	DeliveryID string `json:"delivery_id" sokel:"delivery_id"`
+}
+
 // WorkflowFailedEvent is the payload of the "工作流失败" event.
 // Actions 跑挂了（只在结论是 failure 时触发，取消与跳过不算）
 type WorkflowFailedEvent struct {
@@ -174,6 +185,7 @@ func DeclareEvents(h plugin.EventHost) {
 		contract.EventOf(&schema.PrOpened{}),
 		contract.EventOf(&schema.PrReviewSubmitted{}),
 		contract.EventOf(&schema.ReleasePublished{}),
+		contract.EventOf(&schema.RepositoryChanged{}),
 		contract.EventOf(&schema.WorkflowFailed{}),
 	}
 	for _, e := range events {
@@ -236,6 +248,12 @@ func TriggerPrReviewSubmitted(ctx plugin.SourceCtx, eventID string, p *PrReviewS
 // eventID is the platform's deduplication key: re-pushing the same message triggers once.
 func TriggerReleasePublished(ctx plugin.SourceCtx, eventID string, p *ReleasePublishedEvent) error {
 	return ctx.Trigger("release_published", eventID, p)
+}
+
+// TriggerRepositoryChanged pushes one "Repository changed" event.
+// eventID is the platform's deduplication key: re-pushing the same message triggers once.
+func TriggerRepositoryChanged(ctx plugin.SourceCtx, eventID string, p *RepositoryChangedEvent) error {
+	return ctx.Trigger("repository_changed", eventID, p)
 }
 
 // TriggerWorkflowFailed pushes one "工作流失败" event.

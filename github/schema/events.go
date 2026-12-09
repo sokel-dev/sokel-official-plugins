@@ -263,6 +263,23 @@ func (WorkflowFailed) Fields() []contract.FieldSpec {
 	}
 }
 
+type RepositoryChanged struct{}
+
+func (RepositoryChanged) EventMeta() contract.EventMeta {
+	return contract.EventMeta{ID: "repository_changed", Label: "Repository changed", Desc: "Signed webhook signal to refresh an issue, pull request, commit, or release from GitHub."}
+}
+
+func (RepositoryChanged) Fields() []contract.FieldSpec {
+	return []contract.FieldSpec{
+		repoEventField(),
+		field.String("kind").Label("Webhook event").Desc("GitHub event name, such as issues, pull_request, pull_request_review, check_run, or workflow_run."),
+		field.String("action").Label("Upstream action").Desc("GitHub event action, if the event type provides one.").Optional(),
+		field.Int("number").Label("Issue or PR number").Desc("Repository-local number when GitHub identifies a single issue or pull request.").Optional(),
+		field.String("head_sha").Label("Affected commit").Desc("Commit to reconcile when the delivery identifies one. Read current state before acting.").Optional(),
+		field.String("delivery_id").Label("Delivery ID").Desc("GitHub delivery ID, stable across redelivery."),
+	}
+}
+
 // —— Credential ——
 
 // Credential: instance address + token + webhook signature verification + which repos to watch.
@@ -274,9 +291,15 @@ func (Credential) CredentialFields() []contract.FieldSpec {
 			Desc("GitHub Enterprise Server 填根地址（如 https://github.example.com，" +
 				"**不用带 /api/v3**，插件会补）；留空 = github.com").Optional(),
 		field.Secret("token").Label("访问令牌").
-			Desc("个人访问令牌。经典令牌勾 repo（私有仓库）与 workflow（触发 Actions）；" +
-				"细粒度令牌按仓库授权，至少给 Contents/Issues/Pull requests 读写，" +
-				"要回写检查结果再加 Commit statuses 与 Checks。建议专建一个机器人账号"),
+			Desc("Personal access token. Configure either this token or all three GitHub App fields.").Optional(),
+		field.Text("app_issuer").Label("GitHub App issuer").
+			Desc("The GitHub App client ID (preferred) or application ID.").Optional(),
+		field.Text("installation_id").Label("Installation ID").
+			Desc("The numeric ID of the GitHub App installation that grants this credential access to its repositories.").Optional(),
+		field.Secret("app_private_key").Label("GitHub App private key").
+			Desc("The GitHub App private key. Paste single-line base64-encoded PEM in the form, or provide full PEM through the credentials API.").Optional(),
+		field.Select("repository_changes", "false", "true").Label("Emit repository change signals").
+			Desc("Enable the repository_changed webhook with a configured secret for state reconciliation.").Optional(),
 		field.Secret("webhook_secret").Label("Webhook Secret").
 			Desc("平台代收 webhook 用：GitHub 仓库 Settings→Webhooks 里填的 Secret，" +
 				"两边一致才收（**HMAC-SHA256 验签**）。不用 webhook 可留空").Optional(),

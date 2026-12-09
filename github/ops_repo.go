@@ -16,6 +16,22 @@ import (
 
 func opReposList(ctx plugin.Ctx, in *ReposListIn) (*ReposListOut, error) {
 	q := perPage(in.Page)
+	if usesGitHubApp(credOf(ctx)) {
+		if strings.TrimSpace(in.Owner) != "" || orDefault(in.Type, "all") != "all" || orDefault(in.Sort, "updated") != "updated" {
+			return nil, fmt.Errorf("GitHub App repository listing uses the installation's repository scope and order; leave owner, type and sort at their defaults")
+		}
+		raw, headers, err := ghCall(ctx, http.MethodGet, "/installation/repositories", q)
+		if err != nil {
+			return nil, err
+		}
+		var result struct {
+			Repos []map[string]any `json:"repositories"`
+		}
+		if err := json.Unmarshal(raw, &result); err != nil || result.Repos == nil {
+			return nil, fmt.Errorf("GitHub returned an invalid installation repository list")
+		}
+		return repoPage(result.Repos, headers), nil
+	}
 	q["sort"] = orDefault(in.Sort, "updated")
 	path := "/user/repos"
 	if owner := strings.TrimSpace(in.Owner); owner != "" {
@@ -41,7 +57,10 @@ func opReposList(ctx plugin.Ctx, in *ReposListIn) (*ReposListOut, error) {
 }
 
 func reposOut(raw []byte, h http.Header) *ReposListOut {
-	list := digList(raw)
+	return repoPage(digList(raw), h)
+}
+
+func repoPage(list []map[string]any, h http.Header) *ReposListOut {
 	out := &ReposListOut{Count: len(list), HasMore: hasNext(h)}
 	for _, m := range list {
 		out.Repos = append(out.Repos, toRepo(m))

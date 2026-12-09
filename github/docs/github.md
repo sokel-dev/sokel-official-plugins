@@ -6,7 +6,7 @@ github.com 与 GitHub Enterprise Server 都支持。
 
 ## 凭证怎么配
 
-### 访问令牌（必填）
+### 个人访问令牌
 
 GitHub 头像 → **Settings → Developer settings → Personal access tokens**。两种令牌都行：
 
@@ -20,6 +20,12 @@ GitHub 头像 → **Settings → Developer settings → Personal access tokens**
 
 ⚠️ **细粒度令牌不会回报自己的权限范围**。所以凭证测试里「令牌权限范围」是空的属于正常，
 不代表没权限。
+
+### GitHub App 安装凭证
+
+测试或团队自动化可用单独的 GitHub App。把 App 安装到所需仓库，在 Sokel 填 App 的客户端 ID（或 App ID）、安装 ID 和私钥。表单里的密钥框用一行 Base64 编码后的 PEM，通过凭证 API 可直接写入完整 PEM。此方式的个人访问令牌留空。插件在同一 GitHub 地址与安装身份下复用短期安装令牌，提前刷新，收到 401 时让下一次调用重新换令牌。
+
+仓库列表在 App 模式下读取此安装授权的仓库，使用 GitHub 提供的顺序。个人访问令牌方式保留原筛选。
 
 ### GitHub Enterprise Server
 
@@ -60,6 +66,8 @@ GitHub 头像 → **Settings → Developer settings → Personal access tokens**
 | Issue 或 PR 有新评论 | Issue comments |
 | 有新发布 | Releases |
 | 工作流失败 | Workflow runs |
+
+启用「发送仓库变更信号」后，`repository_changed` 可用于同步 Issue、PR、评审撤销、检查、合并队列和发布状态。必须有签名密钥和 GitHub delivery ID。GitHub App 模式还要求事件来自该安装，请把平台回调地址填在 App 的 Webhook 设置里。收到事件后按仓库、编号或提交回读最新状态。分支 fork 产生的检查可能没有 PR 编号。
 
 > **Secret 一定要填**。不填的话任何人只要知道那个地址就能往你的工作流里灌假事件。
 > 平台侧凭证没配 Secret 时插件会跳过验签——这是为内网自建留的口子，公网仓库别这么用。
