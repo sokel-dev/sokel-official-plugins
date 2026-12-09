@@ -62,6 +62,9 @@ func main() {
 	sokel.RegisterSource(p, sokel.Source{ID: "poll", Label: "GitLab 事件轮询"}, runEvents)
 	// The platform receives the webhook on our behalf (zero-latency version; pick either this or the polling source, see docs)
 	sokel.RegisterWebhook(p, handleWebhook)
+	if err := p.EnableDurableWebhookEvent("repository_changed"); err != nil {
+		log.Fatal(err)
+	}
 
 	if err := p.Run(); err != nil {
 		log.Fatal(err)
