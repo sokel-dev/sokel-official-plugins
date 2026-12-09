@@ -54,7 +54,7 @@ func credentialContract() []contract.Field {
 			Name:    "repository_changes",
 			Label:   "Emit project change signals",
 			Type:    contract.ParamType("select"),
-			Desc:    "Enable the repository_changed webhook. Requires authentication and a stable delivery ID from GitLab.",
+			Desc:    "Enable repository_changed for authenticated webhooks. Older GitLab versions can send deliveries without a delivery ID.",
 			Options: []contract.Option{{Value: "false", Label: "false"}, {Value: "true", Label: "true"}},
 		},
 		{

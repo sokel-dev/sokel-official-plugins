@@ -1005,7 +1005,7 @@ func (Credential) CredentialFields() []contract.FieldSpec {
 		field.Secret("webhook_signing_token").Label("Webhook signing token").
 			Desc("GitLab 19 signing token beginning with whsec_. When set, each delivery must have a valid signature.").Optional(),
 		field.Select("repository_changes", "false", "true").Label("Emit project change signals").
-			Desc("Enable the repository_changed webhook. Requires authentication and a stable delivery ID from GitLab.").Optional(),
+			Desc("Enable repository_changed for authenticated webhooks. Older GitLab versions can send deliveries without a delivery ID.").Optional(),
 		field.Text("watch_projects").Label("事件盯哪些项目").
 			Desc("path 形态逗号分隔（如 backend/server,infra/deploy）。**填了才启动事件源**：" +
 				"新提交/新 MR/合并/新 Issue/流水线失败 会触发工作流（轮询，约 1 分钟延迟；" +
