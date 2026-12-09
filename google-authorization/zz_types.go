@@ -6,6 +6,7 @@
 package main
 
 type AuthProviderV1BeginIn struct {
+	Registration  string `json:"registration" sokel:"registration"`
 	State         string `json:"state" sokel:"state"`
 	Scopes        string `json:"scopes" sokel:"scopes"`
 	CodeChallenge string `json:"code_challenge" sokel:"code_challenge"`
@@ -25,6 +26,7 @@ type AuthProviderV1DescribeOut struct {
 }
 
 type AuthProviderV1ExchangeIn struct {
+	Registration string `json:"registration" sokel:"registration"`
 	Code         string `json:"code" sokel:"code"`
 	CodeVerifier string `json:"code_verifier" sokel:"code_verifier"`
 }
@@ -37,6 +39,7 @@ type AuthProviderV1ExchangeOut struct {
 }
 
 type AuthProviderV1RefreshIn struct {
+	Registration string `json:"registration" sokel:"registration"`
 	RefreshToken string `json:"refresh_token" sokel:"refresh_token"`
 }
 
@@ -48,6 +51,7 @@ type AuthProviderV1RefreshOut struct {
 }
 
 type AuthProviderV1RevokeIn struct {
+	Registration string `json:"registration" sokel:"registration"`
 	RefreshToken string `json:"refresh_token" sokel:"refresh_token"`
 }
 

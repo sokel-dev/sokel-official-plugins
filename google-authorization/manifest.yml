@@ -22,6 +22,7 @@ operations:
     internal: true
     timeoutSec: 5
     inputs:
+      - {name: registration, label: Client registration fingerprint, type: string, required: true}
       - {name: state, label: Signed authorization state, type: string, required: true}
       - {name: scopes, label: Space-delimited OAuth scopes, type: string, required: true}
       - {name: code_challenge, label: S256 PKCE challenge, type: string}
@@ -32,6 +33,7 @@ operations:
     internal: true
     timeoutSec: 15
     inputs:
+      - {name: registration, label: Client registration fingerprint, type: string, required: true}
       - {name: code, label: Authorization code, type: secret, required: true}
       - {name: code_verifier, label: PKCE verifier, type: secret}
     outputs: &token_outputs
@@ -44,6 +46,7 @@ operations:
     internal: true
     timeoutSec: 15
     inputs:
+      - {name: registration, label: Client registration fingerprint, type: string, required: true}
       - {name: refresh_token, label: Refresh token, type: secret, required: true}
     outputs: *token_outputs
   - id: auth_provider_v1_revoke
@@ -51,6 +54,7 @@ operations:
     internal: true
     timeoutSec: 15
     inputs:
+      - {name: registration, label: Client registration fingerprint, type: string, required: true}
       - {name: refresh_token, label: Refresh token, type: secret, required: true}
     outputs:
       - {name: revoked, label: Grant revoked, type: boolean, required: true}

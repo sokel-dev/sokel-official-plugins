@@ -21,6 +21,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if err := runWorker(worker); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func runWorker(worker googleOAuth) error {
 	p := sokel.New(sokel.Config{Endpoint: sokel.EnvOr("ENDPOINT", "http://localhost:8088"), Token: sokel.Env("TOKEN"), Name: "google-authorization"})
 	p.SetVersion("0.1.0")
 	p.SetDoc(usageDoc, "")
@@ -39,7 +45,5 @@ func main() {
 	OnAuthProviderV1Revoke(p, func(ctx plugin.Ctx, in *AuthProviderV1RevokeIn) (*AuthProviderV1RevokeOut, error) {
 		return worker.revoke(ctx, in)
 	})
-	if err := p.Run(); err != nil {
-		log.Fatal(err)
-	}
+	return p.Run()
 }

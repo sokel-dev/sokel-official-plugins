@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +26,13 @@ type googleOAuth struct {
 	clientID, clientSecret, redirectURI string
 	tokenURL, revokeURL                 string
 	client                              *http.Client
+}
+
+var errOAuthRegistration = errors.New("Google OAuth client registration does not match this worker")
+
+func (g googleOAuth) matchesRegistration(registration string) bool {
+	digest := sha256.Sum256([]byte(g.clientID + "\n" + g.redirectURI))
+	return registration == hex.EncodeToString(digest[:])
 }
 
 func newGoogleOAuth(clientID, clientSecret, redirectURI string) (googleOAuth, error) {
@@ -51,6 +60,9 @@ func validRedirectURI(raw string) bool {
 }
 
 func (g googleOAuth) begin(in *AuthProviderV1BeginIn) (*AuthProviderV1BeginOut, error) {
+	if !g.matchesRegistration(in.Registration) {
+		return nil, errOAuthRegistration
+	}
 	scopes := strings.Join(strings.Fields(in.Scopes), " ")
 	if in.State == "" || scopes == "" {
 		return nil, errors.New("authorization state and scopes are required")
@@ -67,6 +79,9 @@ func (g googleOAuth) begin(in *AuthProviderV1BeginIn) (*AuthProviderV1BeginOut, 
 }
 
 func (g googleOAuth) exchange(ctx context.Context, in *AuthProviderV1ExchangeIn) (*AuthProviderV1ExchangeOut, error) {
+	if !g.matchesRegistration(in.Registration) {
+		return nil, errOAuthRegistration
+	}
 	form := url.Values{"grant_type": {"authorization_code"}, "code": {in.Code}, "redirect_uri": {g.redirectURI}}
 	if in.CodeVerifier != "" {
 		form.Set("code_verifier", in.CodeVerifier)
@@ -82,6 +97,9 @@ func (g googleOAuth) exchange(ctx context.Context, in *AuthProviderV1ExchangeIn)
 }
 
 func (g googleOAuth) refresh(ctx context.Context, in *AuthProviderV1RefreshIn) (*AuthProviderV1RefreshOut, error) {
+	if !g.matchesRegistration(in.Registration) {
+		return nil, errOAuthRegistration
+	}
 	token, err := g.requestToken(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {in.RefreshToken}})
 	if err != nil {
 		return nil, err
@@ -91,6 +109,9 @@ func (g googleOAuth) refresh(ctx context.Context, in *AuthProviderV1RefreshIn) (
 }
 
 func (g googleOAuth) revoke(ctx context.Context, in *AuthProviderV1RevokeIn) (*AuthProviderV1RevokeOut, error) {
+	if !g.matchesRegistration(in.Registration) {
+		return nil, errOAuthRegistration
+	}
 	if _, err := g.postForm(ctx, g.revokeURL, url.Values{"token": {in.RefreshToken}}); err != nil {
 		return nil, err
 	}

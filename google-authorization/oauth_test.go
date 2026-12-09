@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +12,27 @@ import (
 	"sync/atomic"
 	"testing"
 )
+
+func testRegistration(worker googleOAuth) string {
+	digest := sha256.Sum256([]byte(worker.clientID + "\n" + worker.redirectURI))
+	return hex.EncodeToString(digest[:])
+}
+
+func TestOAuthWorkerRejectsDifferentRegistration(t *testing.T) {
+	worker := googleOAuth{clientID: "client", redirectURI: "https://platform.example/callback"}
+	if out, err := worker.begin(&AuthProviderV1BeginIn{Registration: "different", State: "state", Scopes: "read"}); err == nil || out != nil {
+		t.Fatal("worker built the authorization URL for a different registration")
+	}
+	if _, err := worker.exchange(t.Context(), &AuthProviderV1ExchangeIn{Registration: "different"}); err != errOAuthRegistration {
+		t.Fatal("worker accepted an authorization code for a different registration")
+	}
+	if _, err := worker.refresh(t.Context(), &AuthProviderV1RefreshIn{Registration: "different"}); err != errOAuthRegistration {
+		t.Fatal("worker accepted a refresh request for a different registration")
+	}
+	if _, err := worker.revoke(t.Context(), &AuthProviderV1RevokeIn{Registration: "different"}); err != errOAuthRegistration {
+		t.Fatal("worker accepted a revocation request for a different registration")
+	}
+}
 
 func TestOAuthWorkerRejectsInsecureCallbacksAndDoesNotFollowRedirects(t *testing.T) {
 	for _, unsafe := range []string{"http://hub.example/callback", "https://user@hub.example/callback", "https://hub.example/callback#anchor"} {
@@ -32,7 +55,7 @@ func TestOAuthWorkerRejectsInsecureCallbacksAndDoesNotFollowRedirects(t *testing
 	}))
 	defer upstream.Close()
 	worker.tokenURL = upstream.URL
-	_, err = worker.refresh(t.Context(), &AuthProviderV1RefreshIn{RefreshToken: "refresh"})
+	_, err = worker.refresh(t.Context(), &AuthProviderV1RefreshIn{Registration: testRegistration(worker), RefreshToken: "refresh"})
 	if err == nil || !strings.Contains(err.Error(), "HTTP 307") || redirected.Load() != 0 {
 		t.Errorf("token request followed an upstream redirect: %v", err)
 	}
@@ -40,7 +63,7 @@ func TestOAuthWorkerRejectsInsecureCallbacksAndDoesNotFollowRedirects(t *testing
 
 func TestConsentURLRequestsOnlyDeclaredScopes(t *testing.T) {
 	worker := googleOAuth{clientID: "test-client", clientSecret: "test-secret", redirectURI: "https://hub.example.com/api/v1/auth/oauth/callback"}
-	out, err := worker.begin(&AuthProviderV1BeginIn{State: "signed-state", Scopes: " files.read  profile ", CodeChallenge: "challenge"})
+	out, err := worker.begin(&AuthProviderV1BeginIn{Registration: testRegistration(worker), State: "signed-state", Scopes: " files.read  profile ", CodeChallenge: "challenge"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +82,7 @@ func TestConsentURLRequestsOnlyDeclaredScopes(t *testing.T) {
 	if got := consent.Query(); !reflect.DeepEqual(got, expected) {
 		t.Errorf("consent URL parameters differ: %v", got)
 	}
-	if _, err := worker.begin(&AuthProviderV1BeginIn{State: "signed-state", Scopes: "  "}); err == nil {
+	if _, err := worker.begin(&AuthProviderV1BeginIn{Registration: testRegistration(worker), State: "signed-state", Scopes: "  "}); err == nil {
 		t.Error("missing OAuth scopes were accepted")
 	}
 }
@@ -91,7 +114,7 @@ func TestGoogleOAuthUsesExactTokenAndRevokeForms(t *testing.T) {
 	defer srv.Close()
 	worker.client, worker.tokenURL, worker.revokeURL = srv.Client(), srv.URL+"/token", srv.URL+"/revoke"
 
-	result, err := worker.exchange(t.Context(), &AuthProviderV1ExchangeIn{Code: "one-time-code", CodeVerifier: "verifier"})
+	result, err := worker.exchange(t.Context(), &AuthProviderV1ExchangeIn{Registration: testRegistration(worker), Code: "one-time-code", CodeVerifier: "verifier"})
 	if err != nil || result.AccessToken != "access" || result.RefreshToken != "refresh" || result.ExpiresIn != 3600 || result.Scopes != "files.read" {
 		t.Fatalf("exchange did not normalize the token response: %v", err)
 	}
@@ -102,7 +125,7 @@ func TestGoogleOAuthUsesExactTokenAndRevokeForms(t *testing.T) {
 		t.Error("exchange did not send the expected form")
 	}
 
-	refreshed, err := worker.refresh(t.Context(), &AuthProviderV1RefreshIn{RefreshToken: "refresh"})
+	refreshed, err := worker.refresh(t.Context(), &AuthProviderV1RefreshIn{Registration: testRegistration(worker), RefreshToken: "refresh"})
 	if err != nil || refreshed.AccessToken != "fresh" || refreshed.RefreshToken != "" || refreshed.ExpiresIn != 3600 {
 		t.Fatalf("refresh did not preserve the existing grant: %v", err)
 	}
@@ -112,7 +135,7 @@ func TestGoogleOAuthUsesExactTokenAndRevokeForms(t *testing.T) {
 		t.Error("refresh did not send the expected form")
 	}
 
-	revoked, err := worker.revoke(t.Context(), &AuthProviderV1RevokeIn{RefreshToken: "refresh"})
+	revoked, err := worker.revoke(t.Context(), &AuthProviderV1RevokeIn{Registration: testRegistration(worker), RefreshToken: "refresh"})
 	if err != nil || !revoked.Revoked {
 		t.Fatalf("successful revocation was not reported: %v", err)
 	}
@@ -138,13 +161,13 @@ func TestOAuthFailuresHideUpstreamDetails(t *testing.T) {
 			}))
 			defer srv.Close()
 			worker := googleOAuth{client: srv.Client(), tokenURL: srv.URL}
-			_, err := worker.exchange(t.Context(), &AuthProviderV1ExchangeIn{Code: "one-time-code"})
+			_, err := worker.exchange(t.Context(), &AuthProviderV1ExchangeIn{Registration: testRegistration(worker), Code: "one-time-code"})
 			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "sensitive diagnostic") {
 				t.Errorf("unexpected worker error: %v", err)
 			}
 			if tc.status != http.StatusOK {
 				worker.revokeURL = srv.URL
-				if result, err := worker.revoke(t.Context(), &AuthProviderV1RevokeIn{RefreshToken: "refresh"}); err == nil || result != nil {
+				if result, err := worker.revoke(t.Context(), &AuthProviderV1RevokeIn{Registration: testRegistration(worker), RefreshToken: "refresh"}); err == nil || result != nil {
 					t.Error("failed revocation was reported as successful")
 				}
 			}
