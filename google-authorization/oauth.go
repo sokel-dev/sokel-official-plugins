@@ -13,6 +13,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/coreos/go-oidc/v3/oidc"
 )
 
 const (
@@ -26,6 +28,7 @@ type googleOAuth struct {
 	clientID, clientSecret, redirectURI string
 	tokenURL, revokeURL                 string
 	client                              *http.Client
+	loginVerifier                       *oidc.IDTokenVerifier
 }
 
 var errOAuthRegistration = errors.New("Google OAuth client registration does not match this worker")
@@ -62,7 +65,7 @@ func newGoogleOAuth(clientID, clientSecret, redirectURI string) (googleOAuth, er
 	if strings.TrimSpace(clientID) == "" || strings.TrimSpace(clientSecret) == "" || !validRedirectURI(redirectURI) {
 		return googleOAuth{}, errors.New("set the Google OAuth client ID, client secret, and registered callback URL")
 	}
-	return googleOAuth{
+	worker := googleOAuth{
 		clientID: clientID, clientSecret: clientSecret, redirectURI: redirectURI,
 		tokenURL: googleTokenURL, revokeURL: googleRevokeURL,
 		client: &http.Client{
@@ -71,7 +74,9 @@ func newGoogleOAuth(clientID, clientSecret, redirectURI string) (googleOAuth, er
 				return http.ErrUseLastResponse
 			},
 		},
-	}, nil
+	}
+	worker.loginVerifier = oidc.NewVerifier(googleLoginIssuer, oidc.NewRemoteKeySet(oidc.ClientContext(context.Background(), worker.client), googleLoginKeys), &oidc.Config{ClientID: clientID})
+	return worker, nil
 }
 
 func validRedirectURI(raw string) bool {
@@ -105,11 +110,7 @@ func (g googleOAuth) exchange(ctx context.Context, in *AuthProviderV1ExchangeIn)
 	if !g.matchesRegistration(in.Registration) {
 		return nil, errOAuthRegistration
 	}
-	form := url.Values{"grant_type": {"authorization_code"}, "code": {in.Code}, "redirect_uri": {g.redirectURI}}
-	if in.CodeVerifier != "" {
-		form.Set("code_verifier", in.CodeVerifier)
-	}
-	token, err := g.requestToken(ctx, form)
+	token, err := g.requestToken(ctx, g.codeForm(in.Code, in.CodeVerifier))
 	if err != nil {
 		return nil, err
 	}
@@ -142,9 +143,7 @@ func (g googleOAuth) revoke(ctx context.Context, in *AuthProviderV1RevokeIn) (*A
 }
 
 func (g googleOAuth) requestToken(ctx context.Context, form url.Values) (AuthProviderV1ExchangeOut, error) {
-	form.Set("client_id", g.clientID)
-	form.Set("client_secret", g.clientSecret)
-	data, err := g.postForm(ctx, g.tokenURL, form)
+	data, err := g.postTokenForm(ctx, form)
 	if err != nil {
 		return AuthProviderV1ExchangeOut{}, err
 	}
@@ -161,6 +160,20 @@ func (g googleOAuth) requestToken(ctx context.Context, form url.Values) (AuthPro
 		AccessToken: response.AccessToken, RefreshToken: response.RefreshToken,
 		ExpiresIn: response.ExpiresIn, Scopes: response.Scope,
 	}, nil
+}
+
+func (g googleOAuth) codeForm(code, verifier string) url.Values {
+	form := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {g.redirectURI}}
+	if verifier != "" {
+		form.Set("code_verifier", verifier)
+	}
+	return form
+}
+
+func (g googleOAuth) postTokenForm(ctx context.Context, form url.Values) ([]byte, error) {
+	form.Set("client_id", g.clientID)
+	form.Set("client_secret", g.clientSecret)
+	return g.postForm(ctx, g.tokenURL, form)
 }
 
 func (g googleOAuth) postForm(ctx context.Context, endpoint string, form url.Values) ([]byte, error) {

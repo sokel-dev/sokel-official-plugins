@@ -28,10 +28,10 @@ func main() {
 
 func runWorker(worker googleOAuth) error {
 	p := sokel.New(sokel.Config{Endpoint: sokel.EnvOr("ENDPOINT", "http://localhost:8088"), Token: sokel.Env("TOKEN"), Name: "google-authorization"})
-	p.SetVersion("0.1.1")
+	p.SetVersion("0.2.0")
 	p.SetDoc(usageDoc, "")
 	OnAuthProviderV1Describe(p, func(plugin.Ctx, *AuthProviderV1DescribeIn) (*AuthProviderV1DescribeOut, error) {
-		return &AuthProviderV1DescribeOut{Provider: "google", Credentials: true}, nil
+		return &AuthProviderV1DescribeOut{Provider: "google", Login: true, Credentials: true}, nil
 	})
 	OnAuthProviderV1Check(p, func(ctx plugin.Ctx, in *AuthProviderV1CheckIn) (*AuthProviderV1CheckOut, error) {
 		return worker.check(ctx, in.Registration), nil
@@ -47,6 +47,12 @@ func runWorker(worker googleOAuth) error {
 	})
 	OnAuthProviderV1Revoke(p, func(ctx plugin.Ctx, in *AuthProviderV1RevokeIn) (*AuthProviderV1RevokeOut, error) {
 		return worker.revoke(ctx, in)
+	})
+	OnAuthProviderV1LoginBegin(p, func(_ plugin.Ctx, in *AuthProviderV1LoginBeginIn) (*AuthProviderV1LoginBeginOut, error) {
+		return worker.loginBegin(in)
+	})
+	OnAuthProviderV1LoginExchange(p, func(ctx plugin.Ctx, in *AuthProviderV1LoginExchangeIn) (*AuthProviderV1LoginExchangeOut, error) {
+		return worker.loginExchange(ctx, in)
 	})
 	return p.Run()
 }

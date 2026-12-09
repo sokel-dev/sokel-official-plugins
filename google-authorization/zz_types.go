@@ -47,6 +47,32 @@ type AuthProviderV1ExchangeOut struct {
 	Scopes       string  `json:"scopes" sokel:"scopes"`
 }
 
+type AuthProviderV1LoginBeginIn struct {
+	Registration  string `json:"registration" sokel:"registration"`
+	State         string `json:"state" sokel:"state"`
+	Nonce         string `json:"nonce" sokel:"nonce"`
+	CodeChallenge string `json:"code_challenge" sokel:"code_challenge"`
+}
+
+type AuthProviderV1LoginBeginOut struct {
+	URL string `json:"url" sokel:"url"`
+}
+
+type AuthProviderV1LoginExchangeIn struct {
+	Registration string `json:"registration" sokel:"registration"`
+	Code         string `json:"code" sokel:"code"`
+	CodeVerifier string `json:"code_verifier" sokel:"code_verifier"`
+	Nonce        string `json:"nonce" sokel:"nonce"`
+	HostedDomain string `json:"hosted_domain" sokel:"hosted_domain"`
+}
+
+type AuthProviderV1LoginExchangeOut struct {
+	Subject       string `json:"subject" sokel:"subject"`
+	Email         string `json:"email" sokel:"email"`
+	EmailVerified bool   `json:"email_verified" sokel:"email_verified"`
+	Name          string `json:"name" sokel:"name"`
+}
+
 type AuthProviderV1RefreshIn struct {
 	Registration string `json:"registration" sokel:"registration"`
 	RefreshToken string `json:"refresh_token" sokel:"refresh_token"`
