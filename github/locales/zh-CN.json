@@ -1,4 +1,6 @@
 {
+  "false": "关闭",
+  "true": "开启",
   "Affected commit": "涉及的提交",
   "App ID": "应用 ID",
   "App slug": "应用标识",

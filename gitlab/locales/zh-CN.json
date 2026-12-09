@@ -1,4 +1,6 @@
 {
+  "false": "关闭",
+  "true": "开启",
   "Action or state reported in this delivery.": "此次投递报告的动作或状态。",
   "Affected commit": "涉及的提交",
   "Approval state reported by the GitLab instance. Editions differ, and branch protection continues to apply.": "GitLab 实例返回的批准状态。不同版本含义可能不同，合并仍受分支保护规则约束。",
