@@ -2,7 +2,7 @@ module github.com/sokel-dev/sokel-official-plugins/gitlab
 
 go 1.25.0
 
-require github.com/sokel-dev/sokel-plugin-sdk v0.9.1
+require github.com/sokel-dev/sokel-plugin-sdk v0.9.3-0.20261209091132-bb29e08f92d0
 
 require (
 	github.com/klauspost/compress v1.18.5 // indirect

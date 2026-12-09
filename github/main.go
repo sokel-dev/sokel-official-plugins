@@ -101,6 +101,9 @@ func main() {
 	DeclareEvents(p)
 	sokel.RegisterSource(p, sokel.Source{ID: "poll", Label: "GitHub 事件轮询"}, runEvents)
 	sokel.RegisterWebhook(p, handleWebhook)
+	if err := p.EnableDurableWebhookEvent("repository_changed"); err != nil {
+		log.Fatal(err)
+	}
 
 	if err := p.Run(); err != nil {
 		log.Fatal(err)
