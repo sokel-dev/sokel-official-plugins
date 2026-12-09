@@ -16,6 +16,15 @@ type AuthProviderV1BeginOut struct {
 	URL string `json:"url" sokel:"url"`
 }
 
+type AuthProviderV1CheckIn struct {
+	Registration string `json:"registration" sokel:"registration"`
+}
+
+type AuthProviderV1CheckOut struct {
+	RegistrationMatches bool `json:"registration_matches" sokel:"registration_matches"`
+	UpstreamReachable   bool `json:"upstream_reachable" sokel:"upstream_reachable"`
+}
+
 type AuthProviderV1DescribeIn struct {
 }
 

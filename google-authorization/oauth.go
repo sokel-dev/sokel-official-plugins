@@ -35,6 +35,29 @@ func (g googleOAuth) matchesRegistration(registration string) bool {
 	return registration == hex.EncodeToString(digest[:])
 }
 
+func (g googleOAuth) check(ctx context.Context, registration string) *AuthProviderV1CheckOut {
+	result := &AuthProviderV1CheckOut{RegistrationMatches: g.matchesRegistration(registration)}
+	if !result.RegistrationMatches {
+		return result
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, g.tokenURL, strings.NewReader("grant_type=authorization_code"))
+	if err != nil {
+		return result
+	}
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	response, err := g.client.Do(request)
+	if err != nil {
+		return result
+	}
+	defer response.Body.Close()
+	var failure struct{ Error string }
+	result.UpstreamReachable = (response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnauthorized) &&
+		json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&failure) == nil && failure.Error != ""
+	return result
+}
+
 func newGoogleOAuth(clientID, clientSecret, redirectURI string) (googleOAuth, error) {
 	if strings.TrimSpace(clientID) == "" || strings.TrimSpace(clientSecret) == "" || !validRedirectURI(redirectURI) {
 		return googleOAuth{}, errors.New("set the Google OAuth client ID, client secret, and registered callback URL")

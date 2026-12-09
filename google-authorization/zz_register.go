@@ -82,6 +82,56 @@ func OnAuthProviderV1Begin(h plugin.Host, fn func(plugin.Ctx, *AuthProviderV1Beg
 	})
 }
 
+// AuthProviderV1CheckOperation is the contract of "auth_provider_v1_check" as declared in manifest.yml.
+func AuthProviderV1CheckOperation() contract.Operation {
+	return contract.Operation{
+		ID:         "auth_provider_v1_check",
+		Label:      "Check Google authorization connectivity",
+		Internal:   true,
+		TimeoutSec: 7,
+		Inputs: []contract.Field{
+			{
+				Name:     "registration",
+				Label:    "Client registration fingerprint",
+				Type:     contract.TString,
+				Required: true,
+			},
+		},
+		Outputs: []contract.Field{
+			{
+				Name:     "registration_matches",
+				Label:    "Client registration matches",
+				Type:     contract.TBool,
+				Required: true,
+			},
+			{
+				Name:     "upstream_reachable",
+				Label:    "Google token endpoint reachable",
+				Type:     contract.TBool,
+				Required: true,
+			},
+		},
+	}
+}
+
+// OnAuthProviderV1Check registers the implementation of "auth_provider_v1_check".
+func OnAuthProviderV1Check(h plugin.Host, fn func(plugin.Ctx, *AuthProviderV1CheckIn) (*AuthProviderV1CheckOut, error)) {
+	h.Register(AuthProviderV1CheckOperation(), func(ctx plugin.Ctx, raw json.RawMessage, out plugin.Sink) error {
+		var in AuthProviderV1CheckIn
+		if err := contract.BindInput(raw, &in); err != nil {
+			return err
+		}
+		res, err := fn(ctx, &in)
+		if err != nil {
+			return err
+		}
+		if res != nil {
+			out.Vars(res)
+		}
+		return nil
+	})
+}
+
 // AuthProviderV1DescribeOperation is the contract of "auth_provider_v1_describe" as declared in manifest.yml.
 func AuthProviderV1DescribeOperation() contract.Operation {
 	return contract.Operation{

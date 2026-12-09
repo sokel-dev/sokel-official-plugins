@@ -28,10 +28,13 @@ func main() {
 
 func runWorker(worker googleOAuth) error {
 	p := sokel.New(sokel.Config{Endpoint: sokel.EnvOr("ENDPOINT", "http://localhost:8088"), Token: sokel.Env("TOKEN"), Name: "google-authorization"})
-	p.SetVersion("0.1.0")
+	p.SetVersion("0.1.1")
 	p.SetDoc(usageDoc, "")
 	OnAuthProviderV1Describe(p, func(plugin.Ctx, *AuthProviderV1DescribeIn) (*AuthProviderV1DescribeOut, error) {
 		return &AuthProviderV1DescribeOut{Provider: "google", Credentials: true}, nil
+	})
+	OnAuthProviderV1Check(p, func(ctx plugin.Ctx, in *AuthProviderV1CheckIn) (*AuthProviderV1CheckOut, error) {
+		return worker.check(ctx, in.Registration), nil
 	})
 	OnAuthProviderV1Begin(p, func(_ plugin.Ctx, in *AuthProviderV1BeginIn) (*AuthProviderV1BeginOut, error) {
 		return worker.begin(in)

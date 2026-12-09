@@ -3,7 +3,7 @@ plugin:
   name: google-authorization
   label: Google Authorization
   desc: Authorize Google accounts for Sokel business plugins
-  version: 0.1.0
+  version: 0.1.1
   icon: icon.svg
   doc: docs/google-authorization.md
 codegen:
@@ -17,6 +17,15 @@ operations:
       - {name: provider, label: Provider identifier, type: string, required: true}
       - {name: login, label: Platform login supported, type: boolean, required: true}
       - {name: credentials, label: Business authorization supported, type: boolean, required: true}
+  - id: auth_provider_v1_check
+    label: Check Google authorization connectivity
+    internal: true
+    timeoutSec: 7
+    inputs:
+      - {name: registration, label: Client registration fingerprint, type: string, required: true}
+    outputs:
+      - {name: registration_matches, label: Client registration matches, type: boolean, required: true}
+      - {name: upstream_reachable, label: Google token endpoint reachable, type: boolean, required: true}
   - id: auth_provider_v1_begin
     label: Create Google consent URL
     internal: true

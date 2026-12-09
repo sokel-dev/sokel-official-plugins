@@ -18,6 +18,32 @@ func testRegistration(worker googleOAuth) string {
 	return hex.EncodeToString(digest[:])
 }
 
+func TestOAuthConnectivityCheckSendsNoSecretsOrUserGrant(t *testing.T) {
+	worker, err := newGoogleOAuth("client", "secret", "https://hub.example/callback")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var requests atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if err := r.ParseForm(); err != nil || r.Method != http.MethodPost || r.PostForm.Get("grant_type") != "authorization_code" || len(r.PostForm) != 1 || r.Header.Get("Authorization") != "" {
+			t.Error("connectivity check did not use a credential-free token request")
+		}
+		http.Error(w, `{"error":"invalid_request"}`, http.StatusBadRequest)
+	}))
+	worker.tokenURL = upstream.URL
+	if out := worker.check(t.Context(), "different"); out.RegistrationMatches || out.UpstreamReachable || requests.Load() != 0 {
+		t.Fatalf("mismatched registration reached the token service: %+v", out)
+	}
+	if out := worker.check(t.Context(), testRegistration(worker)); !out.RegistrationMatches || !out.UpstreamReachable || requests.Load() != 1 {
+		t.Fatalf("expected reachable Google endpoint: %+v", out)
+	}
+	upstream.Close()
+	if out := worker.check(t.Context(), testRegistration(worker)); !out.RegistrationMatches || out.UpstreamReachable {
+		t.Fatalf("offline token endpoint reported reachable: %+v", out)
+	}
+}
+
 func TestOAuthWorkerRejectsDifferentRegistration(t *testing.T) {
 	worker := googleOAuth{clientID: "client", redirectURI: "https://platform.example/callback"}
 	if out, err := worker.begin(&AuthProviderV1BeginIn{Registration: "different", State: "state", Scopes: "read"}); err == nil || out != nil {
