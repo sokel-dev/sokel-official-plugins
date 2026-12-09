@@ -347,8 +347,7 @@ func opCheckRunCreate(ctx plugin.Ctx, in *CheckRunCreateIn) (*CheckRunCreateOut,
 	raw, _, err := ghCall(ctx, http.MethodPost, rp+"/check-runs", body)
 	if err != nil {
 		if strings.Contains(err.Error(), "403") {
-			return nil, fmt.Errorf("%w\n（Checks API 要求 GitHub App 或带 Checks 写权限的细粒度令牌；"+
-				"经典 PAT 建不了检查运行——退而求其次用「回写提交状态」）", err)
+			return nil, fmt.Errorf("%w\n建检查运行需要 GitHub App 的 Checks 写权限。细粒度个人令牌可授予 Commit statuses 写权限，用于回写提交状态。", err)
 		}
 		return nil, err
 	}

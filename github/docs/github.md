@@ -13,7 +13,7 @@ GitHub 头像 → **Settings → Developer settings → Personal access tokens**
 | 令牌类型 | 勾什么 | 说明 |
 |---|---|---|
 | **经典令牌**（classic） | `repo`（私有仓库必需）、`workflow`（要触发 Actions）、`project`（要用看板） | 一把钥匙开所有仓库，最省事 |
-| **细粒度令牌**（fine-grained） | 按仓库授权，至少给 Contents、Issues、Pull requests 的读写 | 更安全；**要回写检查结果还得加 Commit statuses 与 Checks**，要用看板加 Projects |
+| **细粒度令牌**（fine-grained） | 只选择需要访问的仓库，按操作授予 Contents、Issues 和 Pull requests 权限 | 查询 Actions 运行需要 Actions 读取权限。查询或回写提交状态需要相应的 Commit statuses 权限。 |
 
 > 建议专门建一个机器人账号来发令牌。机器人以谁的身份说话，评论区就显示谁——
 > 用自己的账号，同事会以为是你半夜在回 Issue。
@@ -98,7 +98,7 @@ GitHub 头像 → **Settings → Developer settings → Personal access tokens**
 ## 读取评审与 CI
 
 - `pr_reviews_list` 按 PR 编号分页读取评审。结果包含已撤销、待提交的评审，以及评审对应的提交。
-- `commit_checks_list` 用完整提交 SHA 查询检查运行，结果包含报告检查的 GitHub App、进度和结论。`commit_statuses_list` 则读取旧式提交状态，同一状态上下文可能有多条记录，最新一条在前。
+- `commit_checks_list` 用完整提交 SHA 查询检查运行，结果包含报告检查的 GitHub App、进度和结论。查询私有仓库时，给 GitHub App 授予 **Checks → Read-only**。用细粒度个人令牌时，可以查询 Actions 运行和提交状态。`commit_statuses_list` 返回的状态按时间倒序排列，同一上下文可能出现多条记录。
 - 三个查询都用 `has_more` 判断是否还有下一页。没有状态或状态尚未完成时，继续等待仓库要求的结果。合并请求带 `expect_sha`，让 GitHub 在提交变化时拒绝本次操作。结果不确定时先查 PR，再决定是否重试。
 
 ## 几个会让人卡住的地方
@@ -112,8 +112,7 @@ GitHub 头像 → **Settings → Developer settings → Personal access tokens**
 - **行内评论的行号必须落在这次 diff 动过的行上**，否则整条评审被拒（不是那一条被忽略）。
   拿不准就先用「PR 改了哪些文件」打开 `with_patch` 看看 diff 里有哪些行。
 - **回写提交状态要用 PR 的 `head_sha`**，不是合并提交的 sha——写错地方的状态不会出现在 PR 页面上。
-- **「建检查运行」需要 GitHub App 或带 Checks 权限的细粒度令牌**，经典 PAT 建不了。
-  经典令牌请改用「回写提交状态」，效果类似（少了注解和 markdown 摘要）。
+- **「建检查运行」使用 GitHub App 的 Checks 写权限**。细粒度个人令牌可用 **Commit statuses → Read and write** 回写提交状态。
 - **触发工作流拿不到运行 ID**。GitHub 这个接口回空响应，只能隔几秒去查「工作流运行记录」。
 - **ChatOps 一定要判 `is_bot`**，否则机器人会回复自己的评论，转起来几分钟就能把速率配额打光。
   顺便判一下 `author_association`（`OWNER`/`MEMBER`/`COLLABORATOR`），

@@ -13,7 +13,7 @@ GitHub avatar → **Settings → Developer settings → Personal access tokens**
 | Token type | Permissions to select | Notes |
 |---|---|---|
 | **Classic token** | `repo` for private repositories, `workflow` to trigger Actions, and `project` for project boards. | One key covers all repositories; simplest to configure. |
-| **Fine-grained token** | Grant access per repository, with at least read/write Contents, Issues, and Pull requests. | More secure. **Writing check results also requires Commit statuses and Checks**; project boards require Projects. |
+| **Fine-grained token** | Select the repositories to access and grant the Contents, Issues, and Pull requests permissions required by the operations you use. | Reading workflow runs requires Actions read access. Reading or writing commit statuses requires the corresponding Commit statuses permission. |
 
 > A dedicated bot account is recommended. Comments show the account that owns the token.
 > If you use your own account, colleagues may think you are replying to issues in the middle of the night.
@@ -98,8 +98,7 @@ Set Repositories to watch in the credential to a comma-separated list such as `s
 - **An inline comment's line number must belong to the current diff**. Otherwise, the entire review is rejected, rather than just that comment being ignored.
   If uncertain, use List changed files with `with_patch` enabled to inspect the diff.
 - **Set commit statuses on the PR's `head_sha`**, not the merge commit SHA. A status written to the wrong commit will not appear on the PR page.
-- **Create check run requires a GitHub App or a fine-grained token with Checks permission**. A classic PAT cannot create one.
-  With a classic token, use Set commit status instead; it provides similar results without annotations or a Markdown summary.
+- **Check runs use the GitHub App Checks permission.** Reading check runs in private repositories requires Checks read access. Creating check runs requires Checks write access. With a fine-grained personal access token, use Actions read access for workflow runs and Commit statuses access for commit statuses.
 - **Trigger workflow does not return a run ID**. GitHub returns an empty response. Wait a few seconds, then query Workflow runs.
 - **ChatOps must check `is_bot`**. Otherwise, a bot can respond to its own comments and exhaust the rate limit in minutes.
   Also check `author_association` for `OWNER`, `MEMBER`, or `COLLABORATOR`;

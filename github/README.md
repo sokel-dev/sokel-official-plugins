@@ -75,7 +75,10 @@ comments don't participate in branch-protection required checks.
 Read the pull request first and retain its `head_sha`. `pr_reviews_list` includes dismissed and
 pending reviews and the commit each review refers to. `commit_checks_list` returns the latest check
 runs for that exact commit with the reporting GitHub App. `commit_statuses_list` returns legacy
-status contexts in upstream order, including repeat submissions. Follow `has_more` for all three and
+status contexts in upstream order, including repeat submissions. For a private repository, use
+Checks read access on the GitHub App for `commit_checks_list`. Fine-grained personal access tokens
+can read workflow runs and commit statuses with the corresponding Actions and Commit statuses permissions.
+Follow `has_more` for all three and
 keep upstream record IDs as strings. A missing response collection is an error; an empty array is a
 valid result. Repository protection remains authoritative when merging.
 
@@ -273,11 +276,6 @@ doesn't backfill history), then go perform an action in the repo.
 
 ## Not done / out of scope
 
-- **GitHub App identity**. Only personal access tokens are supported right now. An App would
-  get a higher rate-limit quota, could create check runs, and could appear on PRs as an
-  "app" identity — but handling JWT signing and installation-token rotation is a different
-  scale of work. `check_run_create` returns 403 under a classic PAT, and the error message
-  says so.
 - **Discussions**. GraphQL only, with a shape very different from Issues; no demand has driven
   this yet.
 - **Organization-level operations** (member management, teams, org settings). This plugin is

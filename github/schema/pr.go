@@ -310,7 +310,7 @@ type CheckRunCreate struct{}
 
 func (CheckRunCreate) Meta() contract.Meta {
 	return contract.Meta{ID: "check_run_create", Label: "建检查运行",
-		Desc: "Checks API：带标题/markdown 摘要/行内注解的检查结果（比「提交状态」富，但要 App 或细粒度令牌）"}
+		Desc: "Checks API：带标题、Markdown 摘要和行内注解的检查结果。使用 GitHub App 凭证，给应用授予 Checks 写权限。"}
 }
 
 func (CheckRunCreate) Inputs() []contract.FieldSpec {
