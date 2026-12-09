@@ -213,6 +213,24 @@ func OnJobLog(h plugin.Host, fn func(plugin.Ctx, *JobLogIn) (*JobLogOut, error))
 	})
 }
 
+// OnMrApprovalsGet registers the implementation of "mr_approvals_get".
+func OnMrApprovalsGet(h plugin.Host, fn func(plugin.Ctx, *MrApprovalsGetIn) (*MrApprovalsGetOut, error)) {
+	h.Register(contract.OperationOf(&schema.MrApprovalsGet{}), func(ctx plugin.Ctx, raw json.RawMessage, out plugin.Sink) error {
+		var in MrApprovalsGetIn
+		if err := contract.BindInput(raw, &in); err != nil {
+			return err
+		}
+		res, err := fn(ctx, &in)
+		if err != nil {
+			return err
+		}
+		if res != nil {
+			out.Vars(res)
+		}
+		return nil
+	})
+}
+
 // OnMrApprove registers the implementation of "mr_approve".
 func OnMrApprove(h plugin.Host, fn func(plugin.Ctx, *MrApproveIn) (*MrApproveOut, error)) {
 	h.Register(contract.OperationOf(&schema.MrApprove{}), func(ctx plugin.Ctx, raw json.RawMessage, out plugin.Sink) error {
@@ -285,6 +303,24 @@ func OnMrDiscussion(h plugin.Host, fn func(plugin.Ctx, *MrDiscussionIn) (*MrDisc
 	})
 }
 
+// OnMrGet registers the implementation of "mr_get".
+func OnMrGet(h plugin.Host, fn func(plugin.Ctx, *MrGetIn) (*MrGetOut, error)) {
+	h.Register(contract.OperationOf(&schema.MrGet{}), func(ctx plugin.Ctx, raw json.RawMessage, out plugin.Sink) error {
+		var in MrGetIn
+		if err := contract.BindInput(raw, &in); err != nil {
+			return err
+		}
+		res, err := fn(ctx, &in)
+		if err != nil {
+			return err
+		}
+		if res != nil {
+			out.Vars(res)
+		}
+		return nil
+	})
+}
+
 // OnMrList registers the implementation of "mr_list".
 func OnMrList(h plugin.Host, fn func(plugin.Ctx, *MrListIn) (*MrListOut, error)) {
 	h.Register(contract.OperationOf(&schema.MrList{}), func(ctx plugin.Ctx, raw json.RawMessage, out plugin.Sink) error {
@@ -325,6 +361,24 @@ func OnMrMerge(h plugin.Host, fn func(plugin.Ctx, *MrMergeIn) (*MrMergeOut, erro
 func OnMrNote(h plugin.Host, fn func(plugin.Ctx, *MrNoteIn) (*MrNoteOut, error)) {
 	h.Register(contract.OperationOf(&schema.MrNote{}), func(ctx plugin.Ctx, raw json.RawMessage, out plugin.Sink) error {
 		var in MrNoteIn
+		if err := contract.BindInput(raw, &in); err != nil {
+			return err
+		}
+		res, err := fn(ctx, &in)
+		if err != nil {
+			return err
+		}
+		if res != nil {
+			out.Vars(res)
+		}
+		return nil
+	})
+}
+
+// OnMrPipelinesList registers the implementation of "mr_pipelines_list".
+func OnMrPipelinesList(h plugin.Host, fn func(plugin.Ctx, *MrPipelinesListIn) (*MrPipelinesListOut, error)) {
+	h.Register(contract.OperationOf(&schema.MrPipelinesList{}), func(ctx plugin.Ctx, raw json.RawMessage, out plugin.Sink) error {
+		var in MrPipelinesListIn
 		if err := contract.BindInput(raw, &in); err != nil {
 			return err
 		}

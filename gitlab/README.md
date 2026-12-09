@@ -1,6 +1,6 @@
 # gitlab — GitLab plugin (first-party built-in catalog)
 
-18 operations + 5 kinds of polled events covering four domains: repository (read/write
+28 operations cover four domains: repository (read/write
 files/branches/commits), MR (create/list/comment/merge), Issue, CI/CD (pipelines/trigger/job
 logs), plus `call` as a catch-all and `health_check` (`/user`).
 Works with both self-hosted CE and gitlab.com (set `base_url` in the credential). User guide:
@@ -134,3 +134,11 @@ looking at `total` would make it look like there's nothing at all. Tests pin bot
 ```bash
 go generate ./... && go build ./... && go vet ./... && go test -race ./...
 ```
+## Merge request state
+
+`mr_get` reads the current source SHA, detailed merge status, and GitLab's head pipeline.
+`mr_approvals_get` exposes the approval state reported by the instance. `mr_pipelines_list`
+uses the pipelines endpoint scoped to the merge request, including merged-result pipelines.
+Compare repository policies and the current MR state before acting. To reject an outdated
+merge decision, pass the checked source SHA as `expect_sha` to `mr_merge`. If the result is
+unclear, read the current merge request before retrying.

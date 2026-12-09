@@ -1,6 +1,6 @@
 // gitlab -- a first-party Sokel plugin: GitLab automation (works with self-hosted CE and gitlab.com alike).
 //
-// 25 operations covering the repository/MR/Issue/CI domains, plus call as a catch-all. Design
+// 28 operations covering the repository/MR/Issue/CI domains, plus call as a catch-all. Design
 // decisions are documented at the top of schema/schema.go.
 //
 // Run: SOKEL_ENDPOINT=nats://<broker>:4222 SOKEL_TOKEN=skp_xxx ./gitlab
@@ -34,6 +34,9 @@ func main() {
 	OnBranchesList(p, opBranchesList)
 	OnCommitsList(p, opCommitsList)
 	OnMrList(p, opMrList)
+	OnMrGet(p, opMrGet)
+	OnMrApprovalsGet(p, opMrApprovalsGet)
+	OnMrPipelinesList(p, opMrPipelinesList)
 	OnMrCreate(p, opMrCreate)
 	OnMrMerge(p, opMrMerge)
 	OnMrNote(p, opMrNote)

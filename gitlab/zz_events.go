@@ -97,6 +97,17 @@ type PipelineFailedEvent struct {
 	WebURL     string `json:"web_url" sokel:"web_url"`
 }
 
+// RepositoryChangedEvent is the payload of the "Project changed" event.
+// Authenticated webhook signal to refresh current project state from GitLab.
+type RepositoryChangedEvent struct {
+	Project    string `json:"project" sokel:"project"`
+	Kind       string `json:"kind" sokel:"kind"`
+	Action     string `json:"action" sokel:"action"`
+	Iid        int    `json:"iid" sokel:"iid"`
+	HeadSHA    string `json:"head_sha" sokel:"head_sha"`
+	DeliveryID string `json:"delivery_id" sokel:"delivery_id"`
+}
+
 // DeclareEvents hands this plugin's event contracts to the host.
 //
 // Common-field consistency was checked at **generation time** (each one must exist in every
@@ -112,6 +123,7 @@ func DeclareEvents(h plugin.EventHost) {
 		contract.EventOf(&schema.MrMerged{}),
 		contract.EventOf(&schema.MrOpened{}),
 		contract.EventOf(&schema.PipelineFailed{}),
+		contract.EventOf(&schema.RepositoryChanged{}),
 	}
 	for _, e := range events {
 		h.DeclareEvent(e)
@@ -167,4 +179,10 @@ func TriggerMrOpened(ctx plugin.SourceCtx, eventID string, p *MrOpenedEvent) err
 // eventID is the platform's deduplication key: re-pushing the same message triggers once.
 func TriggerPipelineFailed(ctx plugin.SourceCtx, eventID string, p *PipelineFailedEvent) error {
 	return ctx.Trigger("pipeline_failed", eventID, p)
+}
+
+// TriggerRepositoryChanged pushes one "Project changed" event.
+// eventID is the platform's deduplication key: re-pushing the same message triggers once.
+func TriggerRepositoryChanged(ctx plugin.SourceCtx, eventID string, p *RepositoryChangedEvent) error {
+	return ctx.Trigger("repository_changed", eventID, p)
 }

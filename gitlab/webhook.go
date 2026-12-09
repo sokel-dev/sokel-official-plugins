@@ -5,9 +5,8 @@ package main
 // point the GitLab project's Settings -> Webhooks at the platform's /hooks/{token} and check
 // Push/MR/Issue/Pipeline.
 //
-// Signature check: GitLab sends the Secret token verbatim in the X-Gitlab-Token header (not
-// HMAC) — just compare it against the credential's webhook_secret; if the credential has no
-// secret configured, skip verification (acceptable for self-hosted internal use, documented).
+// Prefer the GitLab signing token on servers that support it. Older deployments send the Secret
+// token in X-Gitlab-Token. Project reconciliation events require authentication in both modes.
 //
 // event_id deliberately uses a different namespace than the polling source (webhook events
 // use the wh: prefix): when both paths are enabled, the same action triggers once on each —
@@ -15,6 +14,7 @@ package main
 // object ids live in different domains; forcing them together would make a fragile mapping).
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -24,8 +24,14 @@ import (
 )
 
 func handleWebhook(ctx sokel.WebhookCtx, req *sokel.WebhookRequest) sokel.WebhookResponse {
-	secret := strings.TrimSpace(ctx.Credential()["webhook_secret"])
-	if secret != "" && req.Header("X-Gitlab-Token") != secret {
+	credential := ctx.Credential()
+	secret := strings.TrimSpace(credential["webhook_secret"])
+	signingToken := strings.TrimSpace(credential["webhook_signing_token"])
+	if signingToken != "" {
+		if !validWebhookSignature(req, signingToken) {
+			return sokel.Text(401, "invalid webhook signature")
+		}
+	} else if secret != "" && subtle.ConstantTimeCompare([]byte(req.Header("X-Gitlab-Token")), []byte(secret)) != 1 {
 		return sokel.Text(401, "invalid token")
 	}
 	event := req.Header("X-Gitlab-Event")
@@ -34,6 +40,11 @@ func handleWebhook(ctx sokel.WebhookCtx, req *sokel.WebhookRequest) sokel.Webhoo
 		return sokel.Text(400, "bad payload")
 	}
 	proj := nestedStr(body, "project", "path_with_namespace")
+	if credential["repository_changes"] == "true" {
+		if reply := emitRepositoryChange(ctx, req, event, proj, secret != "" || signingToken != "", body); reply != nil {
+			return *reply
+		}
+	}
 	switch event {
 	case "Push Hook":
 		after, _ := body["after"].(string)
