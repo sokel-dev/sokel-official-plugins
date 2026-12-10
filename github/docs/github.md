@@ -6,6 +6,10 @@ github.com 与 GitHub Enterprise Server 都支持。
 
 ## 凭证怎么配
 
+### 在浏览器授权 GitHub App
+
+管理员先在 Sokel 登记 GitHub App，并接入独立授权实例。在 GitHub 凭证里填写 `owner/repository` 并保存。打开授权对话框，将 App 安装到该仓库，再以仓库管理员身份完成授权。Sokel 向 GitHub 业务插件提供仅限该仓库的短期安装令牌。
+
 ### 个人访问令牌
 
 GitHub 头像 → **Settings → Developer settings → Personal access tokens**。两种令牌都行：

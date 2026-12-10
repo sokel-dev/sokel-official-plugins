@@ -13,6 +13,7 @@ package schema
 
 import (
 	"github.com/sokel-dev/sokel-plugin-sdk/contract"
+	"github.com/sokel-dev/sokel-plugin-sdk/contract/auth"
 	"github.com/sokel-dev/sokel-plugin-sdk/contract/field"
 )
 
@@ -285,11 +286,15 @@ func (RepositoryChanged) Fields() []contract.FieldSpec {
 // Credential: instance address + token + webhook signature verification + which repos to watch.
 type Credential struct{}
 
+func (Credential) AuthMeta() contract.AuthMeta { return auth.OAuth("github", "offline_access") }
+
 func (Credential) CredentialFields() []contract.FieldSpec {
 	return []contract.FieldSpec{
 		field.Text("base_url").Label("GitHub 地址").
 			Desc("GitHub Enterprise Server 填根地址（如 https://github.example.com，" +
 				"**不用带 /api/v3**，插件会补）；留空 = github.com").Optional(),
+		field.Text("github_app_repository").Label("GitHub App repository").
+			Desc("Enter owner/repository, save, then use the authorization button to install and authorize the app.").Optional(),
 		field.Secret("token").Label("访问令牌").
 			Desc("Personal access token. Configure either this token or all three GitHub App fields.").Optional(),
 		field.Text("app_issuer").Label("GitHub App issuer").

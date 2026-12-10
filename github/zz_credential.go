@@ -14,14 +14,15 @@ import (
 // Read it with sokel.CredentialAs[Cred](ctx), not ctx.Credential()["raw key"]: a misspelled
 // raw key compiles fine and silently binds nothing.
 type Cred struct {
-	BaseURL           string `sokel:"base_url,optional" label:"GitHub 地址"`
-	Token             string `sokel:"token,optional" label:"访问令牌" secret:"true"`
-	AppIssuer         string `sokel:"app_issuer,optional" label:"GitHub App issuer"`
-	InstallationID    string `sokel:"installation_id,optional" label:"Installation ID"`
-	AppPrivateKey     string `sokel:"app_private_key,optional" label:"GitHub App private key" secret:"true"`
-	RepositoryChanges string `sokel:"repository_changes,optional" label:"Emit repository change signals"`
-	WebhookSecret     string `sokel:"webhook_secret,optional" label:"Webhook Secret" secret:"true"`
-	WatchRepos        string `sokel:"watch_repos,optional" label:"事件盯哪些仓库"`
+	BaseURL             string `sokel:"base_url,optional" label:"GitHub 地址"`
+	GithubAppRepository string `sokel:"github_app_repository,optional" label:"GitHub App repository"`
+	Token               string `sokel:"token,optional" label:"访问令牌" secret:"true"`
+	AppIssuer           string `sokel:"app_issuer,optional" label:"GitHub App issuer"`
+	InstallationID      string `sokel:"installation_id,optional" label:"Installation ID"`
+	AppPrivateKey       string `sokel:"app_private_key,optional" label:"GitHub App private key" secret:"true"`
+	RepositoryChanges   string `sokel:"repository_changes,optional" label:"Emit repository change signals"`
+	WebhookSecret       string `sokel:"webhook_secret,optional" label:"Webhook Secret" secret:"true"`
+	WatchRepos          string `sokel:"watch_repos,optional" label:"事件盯哪些仓库"`
 }
 
 // credentialContract is the credential contract reported to the platform, exactly as declared.
@@ -32,6 +33,12 @@ func credentialContract() []contract.Field {
 			Label: "GitHub 地址",
 			Type:  contract.ParamType("text"),
 			Desc:  "GitHub Enterprise Server 填根地址（如 https://github.example.com，**不用带 /api/v3**，插件会补）；留空 = github.com",
+		},
+		{
+			Name:  "github_app_repository",
+			Label: "GitHub App repository",
+			Type:  contract.ParamType("text"),
+			Desc:  "Enter owner/repository, save, then use the authorization button to install and authorize the app.",
 		},
 		{
 			Name:  "token",

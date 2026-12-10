@@ -16,7 +16,8 @@ import (
 
 func opReposList(ctx plugin.Ctx, in *ReposListIn) (*ReposListOut, error) {
 	q := perPage(in.Page)
-	if usesGitHubApp(credOf(ctx)) {
+	cred := credOf(ctx)
+	if cred.GithubAppRepository != "" || usesGitHubApp(cred) {
 		if strings.TrimSpace(in.Owner) != "" || orDefault(in.Type, "all") != "all" || orDefault(in.Sort, "updated") != "updated" {
 			return nil, fmt.Errorf("GitHub App repository listing uses the installation's repository scope and order; leave owner, type and sort at their defaults")
 		}

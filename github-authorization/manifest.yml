@@ -1,0 +1,77 @@
+plugin:
+  org: sokel
+  name: github-authorization
+  label: GitHub App Authorization
+  desc: Connect a repository through an independently deployed GitHub App
+  version: 0.1.0
+  icon: icon.svg
+  doc: docs/github-authorization.md
+codegen:
+  lang: go
+operations:
+  - id: auth_provider_v1_describe
+    label: Describe authorization capabilities
+    internal: true
+    timeoutSec: 5
+    outputs:
+      - {name: provider, label: Provider identifier, type: string, required: true}
+      - {name: login, label: Platform login supported, type: boolean, required: true}
+      - {name: credentials, label: Business authorization supported, type: boolean, required: true}
+  - id: auth_provider_v1_check
+    label: Check GitHub App authorization connectivity
+    internal: true
+    timeoutSec: 12
+    inputs:
+      - {name: registration, label: Client registration fingerprint, type: string, required: true}
+    outputs:
+      - {name: registration_matches, label: Client registration matches, type: boolean, required: true}
+      - {name: upstream_reachable, label: GitHub App reachable, type: boolean, required: true}
+  - id: auth_provider_v1_github_begin
+    label: Create GitHub App connection URLs
+    internal: true
+    timeoutSec: 5
+    inputs:
+      - {name: registration, label: Client registration fingerprint, type: string, required: true}
+      - {name: state, label: Signed authorization state, type: string, required: true}
+      - {name: code_challenge, label: S256 PKCE challenge, type: string, required: true}
+    outputs:
+      - {name: install_url, label: GitHub App installation URL, type: string, required: true}
+      - {name: url, label: GitHub user authorization URL, type: string, required: true}
+  - id: auth_provider_v1_github_exchange
+    label: Verify repository access and issue a connection token
+    internal: true
+    timeoutSec: 30
+    inputs:
+      - {name: registration, label: Client registration fingerprint, type: string, required: true}
+      - {name: repo, label: Requested repository, desc: Full owner/name from the signed platform request, type: string, required: true}
+      - {name: code, label: GitHub authorization code, type: secret, required: true}
+      - {name: code_verifier, label: PKCE verifier, type: secret, required: true}
+    outputs: &tokens
+      - {name: access_token, label: Repository installation access token, type: secret, required: true}
+      - {name: refresh_token, label: Rotating user refresh token, type: secret, required: true}
+      - {name: expires_in, label: Installation token lifetime in seconds, type: number, required: true}
+      - {name: subject, label: Verified GitHub user ID, type: string, required: true}
+      - {name: installation_id, label: Verified GitHub App installation ID, type: string, required: true}
+      - {name: repository_id, label: Verified GitHub repository ID, type: string, required: true}
+      - {name: repo, label: Verified repository full name, type: string, required: true}
+  - id: auth_provider_v1_github_refresh
+    label: Recheck repository permission and refresh the connection
+    internal: true
+    timeoutSec: 30
+    inputs:
+      - {name: registration, label: Client registration fingerprint, type: string, required: true}
+      - {name: refresh_token, label: Rotating user refresh token, type: secret, required: true}
+      - {name: subject, label: Previously verified GitHub user ID, type: string, required: true}
+      - {name: installation_id, label: Previously verified GitHub App installation ID, type: string, required: true}
+      - {name: repository_id, label: Previously verified GitHub repository ID, type: string, required: true}
+      - {name: repo, label: Previously verified repository full name, type: string, required: true}
+    outputs: *tokens
+  - id: auth_provider_v1_github_revoke
+    label: Revoke the current GitHub installation access token
+    internal: true
+    timeoutSec: 15
+    inputs:
+      - {name: registration, label: Client registration fingerprint, type: string, required: true}
+      - {name: access_token, label: Current installation access token, type: secret, required: true}
+    outputs:
+      - {name: revoked, label: Installation access token is revoked, type: boolean, required: true}
