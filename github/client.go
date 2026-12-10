@@ -38,7 +38,7 @@ func credOf(ctx plugin.Ctx) Cred {
 // restBase returns the REST root address.
 func restBase(cred Cred) string {
 	b := strings.TrimRight(strings.TrimSpace(cred.BaseURL), "/")
-	if b == "" {
+	if b == "" || cred.GithubAppRepository != "" {
 		return "https://api.github.com"
 	}
 	// the user may have filled in /api/v3 as well — dedupe it, don't end up with /api/v3/api/v3
@@ -50,7 +50,7 @@ func restBase(cred Cred) string {
 // not REST's /api/v3.
 func graphQLBase(cred Cred) string {
 	b := strings.TrimRight(strings.TrimSpace(cred.BaseURL), "/")
-	if b == "" {
+	if b == "" || cred.GithubAppRepository != "" {
 		return "https://api.github.com/graphql"
 	}
 	b = strings.TrimSuffix(b, "/api/v3")
@@ -74,6 +74,9 @@ func tokenOf(ctx plugin.Ctx, cred Cred) (string, error) {
 		return getInstallationToken(ctx, cred)
 	}
 	t := strings.TrimSpace(cred.Token)
+	if t == "" && cred.GithubAppRepository != "" {
+		return "", fmt.Errorf("authorize this repository from the Sokel credential page")
+	}
 	if t == "" {
 		return "", fmt.Errorf("凭证缺访问令牌——GitHub 头像 → Settings → Developer settings → " +
 			"Personal access tokens 创建（经典令牌勾 repo；细粒度令牌按仓库授权）")

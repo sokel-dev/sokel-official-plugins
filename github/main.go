@@ -30,6 +30,7 @@ func main() {
 		Name:     "github",
 	})
 	RegisterCredential(p)
+	RegisterAuth(p)
 	p.SetDoc(usageDoc, "")
 
 	// —— repo ——

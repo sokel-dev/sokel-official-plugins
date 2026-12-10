@@ -6,7 +6,11 @@ Both github.com and GitHub Enterprise Server are supported.
 
 ## Configure credentials
 
-### Access token (required)
+### Authorize a GitHub App in the browser
+
+An administrator registers the GitHub App in Sokel and connects an independent authorization worker. In a GitHub credential, enter the repository as `owner/repository`, save, then open the authorization dialog. Install the App on that repository on GitHub. Return to Sokel to continue authorization using a GitHub account that administers the repository. Sokel provides a short-lived installation token for that repository to the GitHub business plugin.
+
+### Personal access token
 
 GitHub avatar → **Settings → Developer settings → Personal access tokens**. Either token type works:
 

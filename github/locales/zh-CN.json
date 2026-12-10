@@ -72,5 +72,7 @@
   "The numeric ID of the GitHub App installation that grants this credential access to its repositories.": "为此凭证授予仓库访问权的 GitHub App 安装数字 ID。",
   "The pull request number in the repository.": "该 PR 在目标仓库内的编号。",
   "Upstream action": "上游动作",
-  "Webhook event": "回调事件"
+  "Webhook event": "回调事件",
+  "GitHub App repository": "GitHub App 仓库",
+  "Enter owner/repository, save, then use the authorization button to install and authorize the app.": "填写 owner/repository 并保存，再通过授权按钮安装并授权应用。"
 }

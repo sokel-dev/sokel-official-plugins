@@ -128,7 +128,7 @@ func opCall(ctx plugin.Ctx, in *CallIn) (*CallOut, error) {
 // the network is down — and those three call for completely different next steps.
 func opHealthCheck(ctx plugin.Ctx, _ *HealthCheckIn) (*HealthCheckOut, error) {
 	cred := credOf(ctx)
-	if usesGitHubApp(cred) {
+	if cred.GithubAppRepository != "" || usesGitHubApp(cred) {
 		_, _, err := ghCall(ctx, http.MethodGet, "/installation/repositories", map[string]any{"per_page": 1})
 		if err != nil {
 			return &HealthCheckOut{OK: false, Message: err.Error()}, nil
